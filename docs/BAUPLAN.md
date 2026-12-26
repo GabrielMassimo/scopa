@@ -1,45 +1,56 @@
 # Scopa – Bauplan
 
 Digitales Scopa mit echten sizilianischen Karten, im Browser und als App auf dem Homescreen (PWA).
-Sprache Deutsch, Zurufe am Tisch Italienisch/Sizilianisch. Ziel: Karten weitgehend im Original, sizilianischer Stil, **nicht überladen**,
-großer Fokus auf 3D-Animation. Je wertvoller der Zug, desto heftiger die Animation. Scopa ist die krasseste, dann das
-Settebello (goldene 7). Auch das Auszählen der Punkte soll ein Spektakel sein.
+Sprache Deutsch, Zurufe am Tisch Italienisch/Sizilianisch. Karten im Original, sizilianischer Stil, **nicht überladen**.
+
+## Leitgedanken (Fassung 2)
+1. **Du spielst gegen einen Menschen, nicht gegen einen Computer.** Der Gegner sitzt dir groß und gemalt gegenüber, atmet, blinzelt,
+   schaut in seine Karten, freut und ärgert sich. Er ist Teil jedes großen Moments und wird dabei nicht zugedeckt.
+2. **Ruhe ist die Regel, Wucht die Ausnahme.** Gewöhnliche Karten werden schlicht und schön gelegt und genommen, ohne Funken, Tropfen,
+   Bänder, Leuchten. Nur vier Dinge bekommen einen Auftritt: Settebello, Scopa, Auszählung, Sieg/Niederlage. Die dafür richtig,
+   mit Spannungsbogen: Stille, Erwartung, Schlag, Nachhall.
+3. **Italienisches Plakat statt Computeroberfläche.** Alles soll aussehen wie von einem Schildermaler oder Plakatdrucker der 50er
+   Jahre: Tuschelinien, flächige Farben, Papierkorn, kräftige Buchstaben mit rotem Schatten. Verboten: Goldverläufe, goldener Nebel und
+   Glitzer, Glasflächen, dünne Goldrahmen, Pillenknöpfe, Rauten als Trennzeichen, Kapitälchen mit Sperrung, Karten-in-Karten-Kästen.
 
 ## Look
-Nachts in einem alten italienischen Café mit Mafia-Stimmung, sehr hochwertig. Gespielt wird auf einem **Marmortisch**, am Rand
-steht ein **Espresso**. Der Tisch: runder Bistrotisch aus Portoro-Marmor (schwarz, goldene und feine weiße Adern, poliert, leichte
-Spiegelung) mit Messingkante. Darüber eine tiefe Messinglampe mit warmem Lichtkegel, in dem Zigarrenrauch zieht. Drumherum im
-Halbdunkel und unscharf: dunkles Holz, grünes Leder, Messing, Flaschenregal hinter der Bar, alte Espressomaschine, gerahmte Bilder,
-Zementfliesen, ein Fenster mit Blick auf den nächtlichen Ätna über der Bucht. Mafia nur als Stimmung (Licht, Rauch, Hut auf dem
-Haken, Schatten), keine Waffen, keine Gewalt, keine Filmzitate oder bekannten Figuren. Sizilien in Details: Muster des bemalten
-Karrens (carretto: Rauten, Dreiecke, Rot, Gelb, Blau, Grün auf Creme) auf Untertasse und schmalen Zierbändern der Oberfläche.
-Alles gedämpft und **nicht überladen**: Im Spiel sieht man vor allem Marmor, Karten und den Espresso.
-Farben: Nacht #0C0F14, Marmor #111013, Holz #2A1810, Creme #F6EBD3, Gold #E2A93B, Messing #B98A3E, Flaschengrün #1F3D2E, Weinrot #7A1420,
-Rot #C8321F, Blau #22478F, Grün #2C6B3F, Lava #FF6A1F.
-Der Raum spielt mit: Bei harten Karten klirrt die Tasse und springt der Löffel, die Lampe pendelt, Flaschen zittern. Bei großen
-Zügen leuchten die Goldadern im Marmor vom Aufschlag aus auf (`world.veins`). Bei einer Scopa bricht vor dem Fenster der Ätna aus,
-Lavaschein fällt in den Raum, der Kaffee spritzt hoch.
-Schrift: „Bodoni Moda" (Titel, Zahlen, Zurufe), „Alegreya Sans" (Text). Beide OFL, lokal eingebunden.
+Gemaltes Café bei Nacht (`src/assets/salon`): Holztäfelung, Wandlampe links, rotes Samtsofa, Bogenfenster mit rauchendem Ätna. Davor der
+Gegner, davor in echtem 3D der helle, sandfarbene Marmortisch mit den Karten. Links beim Gegner ein Espresso.
+Farben (aus den Bildern gemessen): Tusche #2A130B, Nachtbraun #160A05, Holz #4A2412, Samt #7A1B22, Schilderrot #C5200E, Creme #F6E2B8,
+Papier #FBF1DA, Marmor #EBC79A, Ocker #D9971F, Petrol #2F5D54, Nachtblau #24385F, Lava #FF5A1E.
+Große Momente leben von **Dunkelheit**: `world.mood(0.15..0.4)` löscht das Licht, dann leuchten Lava, Goldadern (`world.veins`) und
+Gesicht. Effekte sind gezeichnet und körperlich: Karten in 3D, Druckwelle, Risse, Glut, harte Lichtkegel, Zackensterne und
+Geschwindigkeitslinien wie im Comic, nie ein unscharfer Goldschleier. Bloom sparsam.
+Mafia nur als Stimmung, keine Waffen, keine Gewalt, keine Filmzitate. Kein Besen.
+Schriften: siehe `src/ui/styles.css` (alle OFL, lokal eingebunden). Schriftzug SCOPA: `src/assets/salon/scopa.svg`, als 3D-Umrisse
+`src/assets/salon/scopa-buchstaben.json`.
 
 ## Raum (three.js, Einheiten)
-Tischplatte (Marmor) ist y = 0, runder Tisch mit Radius rund 6,6. x nach rechts, z zum Spieler hin (unten im Bild), y nach oben. Karte: Breite 1, Höhe 1.62 (51 × 82 mm), Dicke 0.014.
-Unrotiert liegt eine Karte offen auf dem Tisch, Bildseite nach +y, Oberkante nach -z.
-Mitte des Spielfelds ist (0,0,0). Spieler 0 (Mensch) sitzt bei +z, Spieler 1 (Computer) bei -z.
-Hochformat (iPhone 402x874) und Querformat (PC) müssen beide gut aussehen.
+Tischplatte ist y = 0. x nach rechts, z zum Spieler hin (unten im Bild), y nach oben. Karte: Breite 1, Höhe 1.62, Dicke 0.014, liegt
+unrotiert offen auf dem Tisch, Bildseite +y, Oberkante -z. Spieler 0 (Mensch) sitzt bei +z, Spieler 1 bei -z.
+Sichtbarer Tisch: Hochformat (iPhone 402x874) x ±2.2, z -2.1 (Tischkante beim Gegner) bis 4.1. Querformat (1280x760) x ±6.8, z -1.9 bis 3.1.
+Beide Formate müssen gut aussehen. Wo Karten liegen, weiß nur `src/cards/layout.ts`.
+**Kamera** (`src/stage/camera.ts`): Der Blick geht steil auf den Tisch (63°/58°), die Tischkante liegt bei 36 %/41 % der Bildhöhe, darüber steht
+die gemalte Kulisse als Ebene genau quer zur Blickrichtung. Deshalb darf sich die **Blickrichtung nie nennenswert ändern**: Fahrten nur als
+paralleles Verschieben, Heranrücken und höchstens 3° Rollen, am besten über `rig.closer(rig.shotFor('spiel'), zoom, horizon, x)`.
+Jede andere Kamerastellung zeigt die Kulisse verzerrt oder ihren Rand.
+Ort im Bild (Bildraum: Breite 0..1024, y nach unten, Tischkante 575) in der Welt: `world.spot(x, y)`, z. B. Krater, Gesicht.
+Der Gegner (`world.guest`, `src/stage/salon/guest.ts`): `react('freut'|'schock'|'aerger'|'denkt', sekunden)`, `think(an)`, `reach()`.
 
 ## Animationsstufen
-1 Karte ablegen: Flug mit Biegung, Aufprall je Farbe (Ori: Münzfunken, Coppe: Weintropfen, Spade: Klingenblitz, Bastoni: Holzwumms).
-2 Bildkarten und Asse ablegen: schwerer. Re: Wucht und Lichtkegel, Cavallo: Galoppsprünge, Donna: Zagara-Blüten, Asso: Farbe groß.
-3 Nehmen: Karte schlägt auf, genommene Karten werden hochgezogen, Summe erscheint, alles fliegt auf den Stapel.
-4 Settebello legen (Risiko, Spannung) und nehmen (Zeitlupe, Karte wird flüssiges Gold, sieben Münzen lösen sich in 3D).
-5 Scopa: Wirbel fegt den Tisch leer, Goldadern reißen auf, Ätna bricht vor dem Fenster aus, Schriftzug „SCOPA!" schlägt ein. Scopa mit Settebello: beides zusammen.
-6 Auszählen: eigene Show, Kategorie für Kategorie (Carte, Ori, Settebello, Primiera, Scope), dann Punktestand.
+1 Ablegen: Karte fliegt in einem ruhigen Bogen, landet mit sattem Klang, kurzer Schatten. Für alle Karten gleich, höchstens 0,5 s.
+2 Nehmen: Karte legt sich auf die genommene(n), die Summe erscheint bei mehreren Karten kurz, alles gleitet zusammen auf den Stapel. Höchstens 1,1 s.
+3 Settebello legen (Risiko) und nehmen (Triumph).
+4 Scopa, die krasseste von allen. Scopa mit Settebello: beides zusammen.
+5 Auszählen: eigene Show, Kategorie für Kategorie, dann Punktestand. 6 Sieg und Niederlage.
 
 ## Technik
 Vite + TypeScript, three.js, keine weitere Laufzeitbibliothek. Kein React. Speicher: localStorage. Offline per vite-plugin-pwa.
 Alles läuft über `Clock` (src/core/clock.ts): Tweens und Wartezeiten in Spielzeit, mit Zeitlupe und Vorspulen. Nie setTimeout
 oder eigene requestAnimationFrame-Schleifen in Effekten. Zufall in Effekten über `rnd` aus src/core/util.ts.
-Leistung: Ziel 60 Bilder/s auf einem iPhone. Partikel als eine InstancedMesh oder Points je Effekt, Geometrien und Materialien
-wiederverwenden, alles Erzeugte nach dem Effekt wegräumen (`dispose`). `Quality` (low/medium/high) beachten.
-„Bewegung reduzieren" muss eine ruhige Fassung bekommen.
+Leistung: Ziel 60 Bilder/s auf einem iPhone bei voller Bildschirmauflösung (dpr 3), also Vollbild-Überlagerungen vermeiden. Partikel als eine
+InstancedMesh oder Points je Effekt, Geometrien und Materialien wiederverwenden, alles Erzeugte nach dem Effekt wegräumen (`dispose`).
+Neue Materialien in `warmUp` (src/app/setup.ts) vorab anlegen, sonst stockt der erste Auftritt. `Quality` (low/medium/high) beachten.
+Gemalte Texturen mit `keepPaint` (salon/pictures.ts) ausgeben, sonst werden dunkle Töne schwarz (Tonwertkurve in post.ts).
+„Bewegung reduzieren" muss eine ruhige Fassung bekommen. Nie öfter als dreimal je Sekunde blitzen.
 Kommentare und Oberfläche Deutsch, Bezeichner Englisch. Nichts Persönliches in den Code, das Repo ist öffentlich.

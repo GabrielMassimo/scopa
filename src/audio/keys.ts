@@ -9,7 +9,7 @@ export const renderKey = (key: string): F[] => {
   const [name, v] = key.split('#')
   return render(name as SoundName, Number(v))
 }
-const EARLY: readonly SoundName[] = ['uiTap', 'uiOpen', 'shuffle', 'deal', 'cardSlide', 'cardFlick', 'cardLand', 'cardLift', 'whoosh', 'sum', 'coin', 'wine', 'wood', 'blade', 'hoof', 'cupRattle']
+const EARLY: readonly SoundName[] = ['uiTap', 'uiOpen', 'shuffle', 'deal', 'cardSlide', 'cardFlick', 'cardLand', 'cardLift', 'whoosh', 'sum', 'coin', 'wood', 'blade', 'cupRattle']
 const versions = (name: SoundName) => Array.from({ length: RECIPES[name].variants ?? 1 }, (_, v) => `${name}#${v}`)
 /** Reihenfolge: erst Oberfläche und Menümusik, dann Karten, zuletzt die großen Klänge */
 export function allKeys(): string[] {

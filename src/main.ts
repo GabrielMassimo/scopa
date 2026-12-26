@@ -2,12 +2,13 @@ import './ui/styles.css'
 import { Game } from './app/game.ts'
 import { autoQuality, loadSettings } from './app/settings.ts'
 import { setup, warmUp } from './app/setup.ts'
+import { GUEST } from './app/talk.ts'
 import { createUi } from './ui/ui.ts'
 
 const host = document.getElementById('app')!, settings = loadSettings(), ui = createUi(host, settings)
 ui.loading(0)
 const fx = await setup(host, settings.quality === 'auto' ? autoQuality() : settings.quality, ui.loading)
-await warmUp(fx)
+await warmUp(fx, GUEST[settings.level])
 ui.loading(1)
 addEventListener('ui-ton', (e) => fx.audio.play((e as CustomEvent<'uiTap' | 'uiOpen'>).detail))
 addEventListener('resize', () => fx.stage.resize())

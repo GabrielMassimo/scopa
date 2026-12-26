@@ -15,4 +15,4 @@ Jeder Upload auf `main` wird gebaut und online gestellt (`.github/workflows/depl
 
 ## Quellen
 
-Kartenbilder nach Vorlagen von OppidumNissenae (CC BY-SA 4.0), Matsoftware (CC BY-SA 3.0) und Florixc (gemeinfrei) auf Wikimedia Commons, bearbeitet. Einzelheiten und Lizenz der bearbeiteten Bilder: [QUELLEN.md](src/assets/cards/QUELLEN.md). Schriften: Bodoni Moda und Alegreya Sans, SIL Open Font License.
+Kartenbilder nach Vorlagen von OppidumNissenae (CC BY-SA 4.0), Matsoftware (CC BY-SA 3.0) und Florixc (gemeinfrei) auf Wikimedia Commons, bearbeitet. Einzelheiten und Lizenz der bearbeiteten Bilder: [QUELLEN.md](src/assets/cards/QUELLEN.md). Café, Gäste, Marmor und Espresso (`src/assets/salon`): nach Vorlagen des Entwicklers. Schriften: Rakkas, League Gothic und Rokkitt, SIL Open Font License 1.1.

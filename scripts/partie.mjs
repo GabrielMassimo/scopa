@@ -15,7 +15,7 @@ try {
   let last = '', lastChange = Date.now()
   while (Date.now() - t0 < limit && seen.partien < 1) {
     const s = await page.eval(`return (() => { const g = window.spiel, i = g.input, d = g.dir, st = i.state;
-      const b = [...document.querySelectorAll('button')].filter((e) => e.getClientRects().length && !e.closest('[inert],[aria-hidden=true]')).map((e) => e.textContent.trim() || e.getAttribute('aria-label') || '');
+      const b = [...document.querySelectorAll('button')].filter((e) => e.getClientRects().length && !e.closest('[inert],[aria-hidden=true],[data-ab],dialog:not([open])')).map((e) => e.textContent.trim() || e.getAttribute('aria-label') || '');
       if (!st) return { warten: true, b, key: JSON.stringify([d.table, d.hands, b]) };
       const same = JSON.stringify(st.table) === JSON.stringify(d.table) && JSON.stringify(st.hands) === JSON.stringify(d.hands) && JSON.stringify(st.piles.map((p) => p.length)) === JSON.stringify(d.piles.map((p) => p.length)) && st.deck.length === d.deck.length;
       const L = g.fx.layout, off = d.table.map((id, k) => d.card(id).root.position.distanceTo(L.table(d.table)[k].pos)).filter((x) => x > 0.35).length;
@@ -27,11 +27,11 @@ try {
     if (!s.warten) {
       if (!s.same) throw new Error('Bild und Spielstand passen nicht zusammen: ' + s.key)
       if (s.sel === null) { await click(s.x, s.y); await page.wait(30) }
-      if (await page.eval('window.spiel.input.sel !== null')) { if (await page.eval('window.spiel.input.opts.length > 1')) { if (out && !seen.optionen) { await page.wait(400); await page.shot(`${out}/wahl.png`) } seen.optionen++; const vor = await page.eval('window.spiel.input.opt'); await page.eval(`document.querySelector('.chip[aria-pressed=false]')?.click()`); if ((await page.eval('window.spiel.input.opt')) !== vor) seen.gewechselt = (seen.gewechselt ?? 0) + 1 }
+      if (await page.eval('window.spiel.input.sel !== null')) { if (await page.eval('window.spiel.input.opts.length > 1')) { if (out && !seen.optionen) { await page.wait(400); await page.shot(`${out}/wahl.png`) } seen.optionen++; const vor = await page.eval('window.spiel.input.opt'); await page.eval(`document.querySelector('.moeglich[aria-pressed=false]')?.click()`); if ((await page.eval('window.spiel.input.opt')) !== vor) seen.gewechselt = (seen.gewechselt ?? 0) + 1 }
         await page.eval('window.spiel.input.play()'); seen.zuege++ }
     } else {
-      const go = s.b.find((t) => /^(Neue Partie|Weiter|Spielen|Neu)/i.test(t))
-      if (go) { if (/^Weiter$/i.test(go)) seen.haende++; if (s.b.some((t) => /^(Menü|Zum Menü|Hauptmenü)/i.test(t)) && s.b.some((t) => /Neue Partie|Revanche/i.test(t)) && seen.zuege) { seen.partien++; if (out) await page.shot(`${out}/ende.png`); break }
+      const go = s.b.find((t) => /^(Noch eine Partie|Neue Partie|Weiter|Spielen|Neu)/i.test(t))
+      if (go) { if (/^Weiter\b/i.test(go)) seen.haende++; if (s.b.some((t) => /^(Menü|Zum Menü|Hauptmenü)/i.test(t)) && s.b.some((t) => /Noch eine Partie/i.test(t)) && seen.zuege) { seen.partien++; if (out) await page.shot(`${out}/ende.png`); break }
         if (out && seen.haende < 2) await page.shot(`${out}/knopf-${seen.haende}.png`)
         await page.click(`text=${go}`) }
     }

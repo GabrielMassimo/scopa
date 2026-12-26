@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Scopa</title>
     <meta name="description" content="Scopa mit sizilianischen Karten, gespielt nachts am Marmortisch im alten Café." />
-    <meta name="theme-color" content="#0C0F14" />
+    <meta name="theme-color" content="#160A05" />
     <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -15,36 +15,43 @@
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <style>
-      /* Nur das Laden: steht sofort da, noch bevor das Spiel geholt ist */
-      html, body { margin: 0; height: 100%; background: #0c0f14; }
-      #laden { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 22px; background: #0c0f14; color: #f6ebd3; transition: opacity 0.7s ease 0.25s, visibility 0s linear 0.95s; }
+      /* Nur das Laden: steht sofort da, noch bevor das Spiel geholt ist. --voll geht von 0 bis 1, so weit ist das Zündholz abgebrannt */
+      html, body { margin: 0; height: 100%; background: #160a05; }
+      #laden { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 26px; background: #160a05; color: #fbf1da; transition: opacity 0.7s ease 0.3s, visibility 0s linear 1s; }
       #laden[data-fertig] { opacity: 0; visibility: hidden; }
-      #laden svg { width: 148px; height: auto; overflow: visible; }
-      #laden .kaffee { transform: translateY(calc((1 - var(--voll, 0)) * 68px)); transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1); }
-      #laden .dampf path { opacity: calc(var(--voll, 0) * 0.75); stroke-dasharray: 20 46; animation: dampf 3.4s linear infinite; transition: opacity 0.6s; }
-      #laden .dampf path:nth-child(2) { animation-delay: -0.9s; }
-      #laden .dampf path:nth-child(3) { animation-delay: -1.7s; }
-      #laden p { margin: 0; max-width: 300px; padding: 0 24px; font: 17px/1.45 'Alegreya Sans', Georgia, serif; text-align: center; }
+      #laden svg { display: block; width: min(76vw, 70vh, 340px); height: auto; overflow: visible; }
+      #laden .stab { transform-origin: 0 0; transform: scaleX(calc(1 - var(--voll, 0) * 0.93)); transition: transform 0.5s ease-out; }
+      #laden .glut { transform: translateX(calc(var(--voll, 0) * -240px)); transition: transform 0.5s ease-out; }
+      #laden .flamme { transform-origin: 268px 64px; animation: flackern 1.1s steps(1) infinite; transition: scale 0.2s ease-in; }
+      /* Fertig: Das Zündholz geht aus, der Schriftzug verlischt, dann wird es hell im Café */
+      #laden[data-fertig] .flamme { scale: 0.6 0; animation: none; }
+      #laden[data-fertig] svg { opacity: 0; transition: opacity 0.25s ease 0.12s; }
+      #laden p { margin: 0; max-width: 320px; padding: 0 24px; font: 700 18px/1.35 Rokkitt, Rockwell, Georgia, serif; text-align: center; text-wrap: balance; }
       #laden p:empty { display: none; }
-      @keyframes dampf { from { stroke-dashoffset: -46; } to { stroke-dashoffset: 20; } }
-      @media (prefers-reduced-motion: reduce) { #laden .dampf path { animation: none; stroke-dasharray: none; } }
+      @keyframes flackern { 0% { transform: none; } 30% { transform: skewX(5deg) scaleY(0.93); } 62% { transform: skewX(-4deg) scaleY(1.05); } }
+      @media (prefers-reduced-motion: reduce) { #laden .flamme { animation: none; } #laden * { transition: none; } }
     </style>
   </head>
   <body>
     <div id="app"></div>
     <div id="laden" role="progressbar" aria-label="Scopa wird geladen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-      <svg viewBox="0 -34 150 154" aria-hidden="true">
-        <defs><clipPath id="tasse"><path d="M37 28h74c0 34-8 58-22 64H59C45 86 37 62 37 28z" /></clipPath></defs>
-        <g clip-path="url(#tasse)"><g class="kaffee"><path fill="#3a1c0e" d="M30 29h90v72H30z" /><path fill="#c58a45" d="M30 29h90v5H30z" /></g></g>
-        <g class="dampf" fill="none" stroke="#f6ebd3" stroke-width="2" stroke-linecap="round"><path d="M56 14c-7-9 7-15 0-24s5-13 1-20" /><path d="M74 14c-7-9 7-15 0-24s5-13 1-20" /><path d="M92 14c-7-9 7-15 0-24s5-13 1-20" /></g>
-        <g fill="none" stroke="#f6ebd3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M33 24h82c0 40-9 66-25 72H58C42 90 33 64 33 24z" /><path d="M114 36c22-6 26 34-10 34" /></g>
-        <path d="M22 104h104c-6 10-20 13-52 13s-46-3-52-13z" fill="none" stroke="#b98a3e" stroke-width="2.4" stroke-linejoin="round" />
+      <svg viewBox="0 0 1027 383" aria-hidden="true">
+        <defs><path id="wort" fill-rule="evenodd" d="M224 56l-11 79c-1 3-1 7-6 7-2 0-2-2-3-4-3-15-13-47-49-47-15 0-34 11-34 28 0 16 19 26 38 40 29 20 63 40 63 88 0 42-34 96-94 96-16 0-30-4-43-9-5-2-7-3-11-3-4 0-10 3-13 6l-25 21c-1 1-5 2-4-2l20-83c3-12 7-26 12-34 1-2 5-4 7-4 4 0 3 3 3 6 0 50 35 65 53 65 17 0 30-12 30-31 0-28-27-41-48-55-15-10-49-32-49-73 0-46 39-88 99-88 7 0 21 2 31 5 4 1 10 3 14 0l15-10c5-3 5 0 5 2zM398 30l-12 87c0 1 0 5-4 5-2 0-3-2-4-5-3-13-16-57-40-57-30 0-47 56-47 110 0 66 27 88 46 88 21 0 33-35 37-48 1-3 2-7 3-11 1-2 2-3 4-3 7 0 12 10 12 21 0 30-26 87-78 87-36 0-89-39-89-124 0-81 51-147 111-147 9 0 17 1 29 5 5 2 10 0 12-1l14-10c8-6 6 1 6 3zM504 13c71 0 94 69 94 139 0 86-43 141-97 141-40 0-101-33-101-127 0-87 45-153 104-153zM502 44c-21 0-39 44-39 109 0 33 6 109 39 109 20 0 33-50 33-112 0-25-4-106-33-106zM599 20l45 3c30 1 56 4 78 12 37 13 65 39 65 88 0 37-28 77-81 77-8 0-15-1-28-5l0 56c-1 8-1 20 15 37l8 8c1 1 1 2 1 3l0 0-105-12c0-1 0-1 0-2 0-3 3-5 5-8 12-15 17-24 17-56l2-151c0-6 1-16-11-31-4-4-9-10-13-13-3-3-3-7 2-6zM681 52l-3 119c3 0 4 0 7 0 30 0 40-30 40-53 0-40-15-61-44-66zM852 48l31 5c3 0 3 0 4 4 22 88 41 154 67 242 5 19 9 27 20 41 2 3 4 6 7 9 1 1 2 2 2 3l0 3-123-27c0-1-1-1-1-2 0-2 2-3 4-5 9-7 17-14 17-30 0-2-1-8-1-11l-6-26-68-13-9 26c-1 3-4 12-4 17 0 10 7 19 12 26 2 1 1 0 2 2 1 0 5 5 5 5l0 3-75-15c0-1-1-1-1-2 0-2 1-4 2-5 12-11 17-18 23-32l87-216c0-2 4-2 5-2zM843 125l-29 85 53 10z" /></defs>
+        <g fill="#c5200e" stroke="#c5200e" stroke-width="7" stroke-linejoin="round"><use href="#wort" x="-13" y="13" /><use href="#wort" x="-9" y="9" /><use href="#wort" x="-5" y="5" /></g>
+        <use href="#wort" fill="#fbf1da" />
+      </svg>
+      <svg viewBox="0 0 300 84" aria-hidden="true">
+        <path d="M34 63c50-4 96 5 140 0s62-6 92-9c4-5 14-7 19-1s2 14-6 14-10-4-14-7c-34 3-54 9-92 10s-92-6-139-1z" fill="#4a2412" />
+        <g class="stab"><path d="M20 46h250v30H20z" fill="#160a05" /><path d="M12 58.500l258-1.500v9L11 65.500z" fill="#e9c98f" /></g>
+        <g class="glut"><path d="M262 56l11-1 2 12-13 1z" fill="#c5200e" />
+          <g class="flamme"><path d="M263 65c-9-9-9-22-1-33 6-8 9-16 6-29 11 9 17 23 16 38-1 12-5 20-12 25z" fill="#c5200e" /><path d="M265 64c-6-8-6-17 0-25 4-6 6-11 5-19 7 8 10 17 9 26-1 9-4 15-8 19z" fill="#d9971f" /><path d="M267 63c-4-6-3-12 1-18 2-3 3-6 3-10 5 9 5 21-2 29z" fill="#fbf1da" /></g>
+        </g>
       </svg>
       <p id="meldung" role="alert"></p>
       <noscript><p>Für Scopa muss JavaScript eingeschaltet sein.</p></noscript>
     </div>
     <script>
-      // Geht beim Laden etwas schief, steht hier ein Satz statt einer ewig leeren Tasse
+      // Geht beim Laden etwas schief, steht hier ein Satz statt eines ewig brennenden Zündholzes
       ;(function () {
         var el = document.getElementById('laden'), say = function () {
           if (el.hasAttribute('data-fertig')) return

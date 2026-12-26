@@ -89,37 +89,13 @@ export const RECIPES: Record<SoundName, Recipe> = {
       return t.lay(ring, 0.045, 0.95, 0.2)
     },
   },
-  wine: {
-    level: -23, variants: 3, room: 0.22, poly: 3, jitter: { rate: 0.05, gain: 0.1 },
-    make: (r) => {
-      const t = new Tape(1), glass = silence(0.8), k = between(r, 0.95, 1.06)
-      modes(glass, [[1245 * k, 0.8, 0.6], [1249 * k, 0.5, 0.55], [2905 * k, 0.4, 0.34], [4730 * k, 0.2, 0.2], [6980 * k, 0.1, 0.1]])
-      t.lay(shape(filter(noise(0.09, r), 'bp', 1500, 0.7), strike(0.002, 0.07)), 0, 0.28)
-      let at = 0.004
-      for (let i = 0; i < 6; i++) { t.lay(droplet(r, between(r, 480, 1350), between(r, 0.06, 0.12)), at, [0.9, 0.7, 0.8, 0.5, 0.4, 0.28][i]!, between(r, -0.4, 0.4)); at += between(r, 0.045, 0.1) * (1 + i * 0.22) }
-      return t.lay(glass, 0.006, 0.2, 0.15)
-    },
-  },
   wood: {
     level: -18, variants: 3, room: 0.16, poly: 3, jitter: { rate: 0.05, gain: 0.08 },
     // Knüppel auf Stein: harter Schlag mit hellem Kern, dann poltert er nach
     make: (r) => new Tape(0.75).lay(drum(r, 88, 0.2, 2.6), 0, 0.42).lay(woodHit(r, 340, 1.1, 1.2), 0, 0.95).lay(woodHit(r, 655, 0.8, 1.2), 0.001, 0.62).lay(marble(r, 380), 0, 0.42).lay(woodHit(r, 470, 0.8, 0.9), 0.118, 0.34, 0.2).lay(woodHit(r, 425, 0.7, 0.8), 0.19, 0.17, -0.15).lay(woodHit(r, 500, 0.6, 0.7), 0.238, 0.08, 0.1),
   },
 
-  // ---------- Bildkarten und Asse ----------
-  // Ein Galoppsprung: drei schnelle Hufe
-  hoof: {
-    level: -20, variants: 3, room: 0.14, poly: 5, jitter: { rate: 0.05, gain: 0.12 },
-    make: (r) => {
-      const t = new Tape(0.55)
-      for (const [at, v, pan] of [[0, 0.62, -0.2], [0.088, 0.55, 0.15], [0.185, 1, 0]] as const) {
-        // Hufeisen auf Stein: hohler Klack, etwas Eisen, kaum Bauch
-        t.lay(woodHit(r, between(r, 560, 650), 0.5, 1), at, 0.85 * v, pan).lay(marble(r, 760, 0.8), at, 0.42 * v, pan).lay(drum(r, 104, 0.12, 2), at, 0.32 * v)
-        t.lay(shape(filter(noise(0.07, r), 'bp', 900, 0.6), strike(0.004, 0.05)), at + 0.004, 0.14 * v, pan)
-      }
-      return t
-    },
-  },
+  // ---------- Bildkarten ----------
   royal: {
     level: -15, variants: 2, room: 0.22, poly: 1, keep: true, duck: [0.75, 1.3],
     make: (r) => {
@@ -127,24 +103,6 @@ export const RECIPES: Record<SoundName, Recipe> = {
       t.lay(drum(r, 49, 0.8), 0, 0.62).lay(jingles(r, 7, 1.6), 0.004, 0.42, 0.1).lay(woodHit(r, 190, 1.2), 0, 0.4)
       brass(t, [50, 57, 62, 66, 69], 0.012, 1.2, r, 0.8, env)
       return t.lay(bell(74, 1.4, r), 0.02, 0.26, 0.3).lay(bell(81, 1.1, r), 0.05, 0.16, -0.3).lay(cup(r, 5), 0.07, 0.1, 0.55).hall(0.2, 1.7)
-    },
-  },
-  petals: {
-    level: -27, variants: 2, room: 0.35, poly: 2,
-    make: (r, v) => {
-      // Nur a, d, e, g: passt zur Tischmusik in Moll ebenso wie zu Dur
-      const t = new Tape(2.4), tones = v ? [86, 81, 79, 74, 88, 93] : [81, 86, 79, 88, 91, 93]
-      tones.forEach((m, i) => t.lay(bell(m, between(r, 0.7, 1.1), r, 0.4), 0.02 + i * 0.115 + between(r, -0.02, 0.02), between(r, 0.22, 0.4), between(r, -0.7, 0.7)))
-      for (let i = 0; i < 6; i++) t.lay(gust(0.4, r, between(r, 3800, 7600), 1, line([0, 0], [0.17, 1], [0.4, 0])), i * 0.13, between(r, 0.03, 0.06), between(r, -0.8, 0.8))
-      return t.hall(0.3, 1.8, 6000)
-    },
-  },
-  aceHit: {
-    level: -14, variants: 2, room: 0.2, poly: 2, keep: true, duck: [0.4, 0.7],
-    make: (r) => {
-      const t = new Tape(1.9);
-      [50, 57, 62, 69, 74, 81].forEach((m, i) => t.lay(mandolin(m, 1.5, r), i * 0.009, 0.6 - i * 0.03, (i - 2.5) * 0.16))
-      return t.lay(drum(r, 56, 0.7, 2.8), 0, 0.72).lay(slap(r), 0, 0.6).lay(woodHit(r, 330, 1), 0, 0.42).lay(marble(r, 360, 1.3), 0, 0.4).lay(jingles(r, 8, 1.8), 0.002, 0.55).lay(cup(r, 5), 0.06, 0.12, 0.5).hall(0.16, 1.4)
     },
   },
 
@@ -238,20 +196,31 @@ export const RECIPES: Record<SoundName, Recipe> = {
       return t
     },
   },
-  scopaWind: {
-    level: -16, room: 0.18, poly: 1, keep: true, duck: [0.7, 1.8],
+  cardStorm: {
+    level: -15.5, room: 0.18, poly: 1, keep: true, duck: [0.7, 2],
     make: (r) => {
-      // Der Besen schießt nach rund 0,9 s zum Fenster hinaus, dann muss Platz für den Schriftzug sein
-      const t = new Tape(2.35), hump = line([0, 0], [0.4, 0.62], [0.88, 1], [1.25, 0.28], [2.25, 0])
-      // Drei Bänder kreisen immer schneller um den Tisch
-      const turn = (s: number) => 6.28 * (1.4 * s + 1.1 * s * s)
-      for (const [f, q, v, ph] of [[190, 0.8, 0.5, 0], [760, 1.5, 0.75, 2.1], [2300, 1.8, 0.34, 4.2]] as const) {
-        const g = gust(2.3, r, (s) => f * (0.8 + 0.9 * hump(s) + 0.28 * Math.sin(turn(s) + ph)), q, hump), L = new Float32Array(g.length), R = new Float32Array(g.length)
+      // Karten wirbeln um den Tisch. Nach 0,9 s wird es leiser, dann schlagen die Buchstaben ein
+      const t = new Tape(3.2), swell = line([0, 0.25], [0.3, 1], [0.8, 0.9], [1.1, 0.42], [2.2, 0.26], [3.15, 0]), turn = (s: number) => 6.28 * (1.5 * s - 0.16 * s * s)
+      for (const [f, q, v, ph] of [[170, 0.7, 0.6, 0], [620, 1.2, 0.7, 2.1], [2100, 1.5, 0.26, 4.2]] as const) {
+        const g = gust(3.15, r, (s) => f * (0.85 + 0.6 * swell(s) + 0.22 * Math.sin(turn(s) + ph)), q, swell), L = new Float32Array(g.length), R = new Float32Array(g.length)
         for (let i = 0; i < g.length; i++) { const p = Math.sin(turn(i / 48000) + ph) * 0.8; L[i] = g[i]! * Math.sqrt((1 - p) / 2); R[i] = g[i]! * Math.sqrt((1 + p) / 2) }
         t.add(L, 0, v * 1.4, -1).add(R, 0, v * 1.4, 1)
       }
-      t.lay(gust(2.3, r, (s) => 1050 + 900 * hump(s) + 160 * Math.sin(turn(s)), 22, hump), 0, 0.16, 0.3)
-      for (let i = 0; i < 22; i++) { const s = 0.12 + 1.05 * r(); t.lay(snap(r, between(r, 0.8, 1.2)), s, 0.22 * hump(s) * between(r, 0.5, 1), Math.sin(turn(s)) * 0.8) }
+      // Jede Karte flattert für sich: kurze Folgen von Pappschlägen, die mit ihr um den Tisch laufen
+      for (let c = 0; c < 9; c++) {
+        const from = 0.03 + c * 0.24 + 0.1 * r(), beat = between(r, 0.034, 0.055), n = 4 + Math.floor(r() * 5)
+        for (let i = 0; i < n; i++) { const s = from + i * beat * (1 + i * 0.05); if (s < 2.9) t.lay(snap(r, between(r, 0.55, 0.95)), s, 0.3 * swell(s) * Math.sin((Math.PI * (i + 1)) / (n + 1)), Math.sin(turn(s) + c) * 0.85) }
+      }
+      return t
+    },
+  },
+  letterSlam: {
+    level: -11, variants: 2, room: 0.24, poly: 3, keep: true, jitter: { rate: 0.01, gain: 0.03 }, duck: [0.5, 0.5],
+    // Ein schwerer Druckstock kracht auf Marmor: tiefer Schub, Holz, Stein, dann rieselt es
+    make: (r) => {
+      const t = new Tape(1.25)
+      t.lay(drive(unit(sine(0.8, drop(128, 44, 0.05), strike(0.0015, 0.42))), 2.2), 0, 0.36).lay(drum(r, 58, 0.42, 3), 0, 0.26).lay(woodHit(r, 240, 1.5), 0, 0.8).lay(woodHit(r, 520, 1.2, 1.2), 0.001, 0.95).lay(marble(r, 430, 1.9), 0, 1.15).lay(slap(r), 0, 0.8)
+      for (let i = 0; i < 6; i++) t.lay(marble(r, between(r, 900, 1900), 0.7), 0.12 + 0.62 * r(), between(r, 0.03, 0.09), between(r, -0.6, 0.6))
       return t
     },
   },

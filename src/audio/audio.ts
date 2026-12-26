@@ -9,14 +9,14 @@ import { RECIPES } from './recipes.ts'
 
 /*
  * Treffpunkte für die Animation (Sekunden nach dem Start, bei rate 1). Alles andere schlägt sofort bei 0 an.
- * deal: Karte landet bei 0,13 · cardLift: löst sich bei 0,14 · hoof: ein Galoppsprung, Hufe bei 0 / 0,09 / 0,185
+ * deal: Karte landet bei 0,13 · cardLift: löst sich bei 0,14
  * settebelloMelt: Gipfel bei 2,3, dort settebelloHit starten · settebelloHit: sieben Münzen ab 0,34 alle 0,128, Aufblühen bei 1,236
- * scopaCharge: Gipfel bei 1,5, dort scopaHit starten · scopaWind: Gipfel bei 0,88 · scopaHit: zweiter Schlag bei 1,06
+ * scopaCharge: Gipfel bei 1,5, dort scopaHit starten · cardStorm: laut bis 0,9, dann leiser Untergrund bis 3,1 · scopaHit: zweiter Schlag bei 1,06
  * scaleTip: Schale setzt bei 0,30 auf · drumroll: endet bei 1,49 · winFanfare: Schlussakkord bei 2,56
  * countTick: Ton d'', coin: Ton f'''', Tonleiter über rate = 2^(Halbtöne/12). Mit eigener `rate` klingen beide genau gestimmt,
  * ohne `rate` schwankt die Münze ein wenig.
  */
-export type SoundName = 'cupRattle'|'cardSlide'|'cardFlick'|'cardLand'|'cardLift'|'shuffle'|'deal'|'coin'|'coinShower'|'blade'|'wine'|'wood'|'hoof'|'royal'|'petals'|'aceHit'|'sum'|'whoosh'|'heartbeat'|'settebelloRisk'|'settebelloMelt'|'settebelloHit'|'scopaCharge'|'scopaWind'|'scopaHit'|'eruption'|'cheer'|'countTick'|'countWin'|'scaleTip'|'drumroll'|'stamp'|'winFanfare'|'loseCadence'|'uiTap'|'uiOpen'
+export type SoundName = 'cupRattle'|'cardSlide'|'cardFlick'|'cardLand'|'cardLift'|'shuffle'|'deal'|'coin'|'coinShower'|'blade'|'wood'|'royal'|'sum'|'whoosh'|'heartbeat'|'settebelloRisk'|'settebelloMelt'|'settebelloHit'|'scopaCharge'|'cardStorm'|'letterSlam'|'scopaHit'|'eruption'|'cheer'|'countTick'|'countWin'|'scaleTip'|'drumroll'|'stamp'|'winFanfare'|'loseCadence'|'uiTap'|'uiOpen'
 export type Mood = 'aus'|'menue'|'tisch'|'spannung'|'finale'
 export interface GameAudio {
   /** In einem Tipp aufrufen (iPhone gibt Ton nur dann frei) */

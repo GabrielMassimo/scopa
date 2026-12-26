@@ -1,7 +1,9 @@
-// Requisiten der Auszählung: Messingwaage, Lichtkegel, Mess- und Ziellinie. Alles prozedural.
+// Requisiten der Auszählung, alle wie gemalt: Waage, Münzen, Zielband, Zackenstern, Strahlen, Lichtfleck, Staub.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { metal } from './letters.ts'
+import { KEEP } from '../stage/salon/pictures.ts'
+import type { Player } from '../game/types.ts'
+import { BRASS, CREAM, INK, ink, OCHRE, paint, RED, WINE } from './paint.ts'
 
 const lathe = (points: [number, number][], seg = 40) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), seg)
 const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number, seg = 8) => {
@@ -11,64 +13,59 @@ const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number, seg = 8) => {
 }
 const merge = (list: THREE.BufferGeometry[]) => { const g = mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)))!; for (const x of list) x.dispose(); return g }
 
+// ---------- Waage ----------
 /** Maße der Waage */
-export const SCALES = { pivot: 3.05, drop: 1.72, pan: 0.8 }
-let parts: { stand: THREE.BufferGeometry; beam: Map<number, THREE.BufferGeometry>; pan: THREE.BufferGeometry } | null = null
+export const SCALES = { pivot: 3.05, drop: 1.72, pan: 0.84 }
+interface Part { body: THREE.BufferGeometry; /** Tuschestriche auf Stufen und Rändern */ line: THREE.BufferGeometry }
+let parts: { stand: Part; beam: Map<number, Part>; pan: Part } | null = null
+const hoop = (r: number, y: number, w = 0.014) => new THREE.TorusGeometry(r, w, 6, 48).rotateX(Math.PI / 2).translate(0, y, 0)
 
 function standGeometry() {
-  const P = SCALES.pivot
-  return merge([
+  const P = SCALES.pivot, line = merge([hoop(0.83, 0.15), hoop(0.6, 0.2), hoop(0.33, 0.33), hoop(0.245, 0.68), hoop(0.2, 1.9), hoop(0.2, P + 0.28)])
+  return { line, body: merge([
     // Gestufter Fuß, gedrechselte Säule, Knauf
-    lathe([[0, 0], [0.82, 0], [0.84, 0.05], [0.8, 0.1], [0.66, 0.12], [0.62, 0.17], [0.6, 0.21], [0.34, 0.25], [0.2, 0.34], [0.13, 0.5], [0.16, 0.58], [0.2, 0.64], [0.15, 0.71], [0.085, 0.8], [0.07, 1.3], [0.075, 1.75], [0.12, 1.83], [0.15, 1.9], [0.11, 1.97], [0.065, 2.05], [0.055, P - 0.34], [0.1, P - 0.28], [0.12, P - 0.2], [0.07, P - 0.12], [0.06, P + 0.1], [0.11, P + 0.14], [0.13, P + 0.22], [0.1, P + 0.31], [0.03, P + 0.36], [0.045, P + 0.42], [0, P + 0.52]]),
-    // Bogen, vor dem die Zunge ausschlägt
-    new THREE.TorusGeometry(0.42, 0.018, 8, 28, Math.PI * 0.62).rotateZ(Math.PI * 1.19).translate(0, P, 0.12),
-    ...[-2, -1, 0, 1, 2].map((i) => new THREE.SphereGeometry(i ? 0.022 : 0.034, 10, 8).translate(Math.sin(i * 0.42) * 0.42, P - Math.cos(i * 0.42) * 0.42, 0.12)),
-  ])
+    lathe([[0, 0], [0.86, 0], [0.88, 0.08], [0.82, 0.15], [0.62, 0.19], [0.58, 0.27], [0.32, 0.33], [0.19, 0.44], [0.15, 0.56], [0.24, 0.64], [0.24, 0.72], [0.15, 0.8], [0.11, 0.95], [0.1, 1.75], [0.18, 1.83], [0.2, 1.92], [0.12, 2.02], [0.09, 2.1], [0.085, P - 0.34], [0.14, P - 0.26], [0.14, P - 0.18], [0.09, P - 0.1], [0.09, P + 0.12], [0.18, P + 0.18], [0.2, P + 0.3], [0.14, P + 0.41], [0.05, P + 0.46], [0.06, P + 0.52], [0, P + 0.62]]),
+  ]) }
 }
 function beamGeometry(arm: number) {
-  const half = (s: number) => lathe([[0, 0], [0.085, 0], [0.08, arm * 0.2], [0.055, arm * 0.45], [0.075, arm * 0.5], [0.055, arm * 0.55], [0.038, arm * 0.9], [0.07, arm * 0.95], [0.07, arm], [0, arm + 0.06]], 20).rotateZ(-s * Math.PI / 2)
-  return merge([
-    half(1), half(-1), new THREE.SphereGeometry(0.13, 20, 14), new THREE.CylinderGeometry(0.075, 0.075, 0.34, 20).rotateX(Math.PI / 2),
+  const half = (s: number) => lathe([[0, 0], [0.11, 0], [0.1, arm * 0.2], [0.075, arm * 0.45], [0.11, arm * 0.5], [0.075, arm * 0.55], [0.06, arm * 0.88], [0.11, arm * 0.95], [0.1, arm + 0.02], [0, arm + 0.08]], 16).rotateZ(-s * Math.PI / 2)
+  const knot = (x: number, r: number) => new THREE.TorusGeometry(r, 0.014, 6, 24).rotateY(Math.PI / 2).translate(x, 0, 0), line = merge([1, -1].flatMap((s) => [knot(s * arm * 0.5, 0.115), knot(s * arm * 0.93, 0.115)]))
+  return { line, body: merge([
+    half(1), half(-1), new THREE.SphereGeometry(0.19, 20, 14),
     // Geschwungene Zierstreben unter dem Balken
-    ...[1, -1].map((s) => new THREE.TorusGeometry(arm * 0.23, 0.02, 8, 22, Math.PI).rotateZ(Math.PI).translate(s * arm * 0.27, -0.03, 0)),
-    // Zunge
-    new THREE.ConeGeometry(0.035, 0.42, 10).rotateX(Math.PI).translate(0, -0.22, 0.13),
-  ])
+    ...[1, -1].map((s) => new THREE.TorusGeometry(arm * 0.23, 0.035, 8, 22, Math.PI).rotateZ(Math.PI).translate(s * arm * 0.27, -0.05, 0)),
+  ]) }
 }
 function panGeometry() {
   const { drop: D, pan: R } = SCALES, y = -D
-  const bow = [-1, 1].map((s) => rod(new THREE.Vector3(0, -0.12, 0), new THREE.Vector3(s * R * 0.97, y + 0.17, 0), 0.014))
-  return merge([
-    lathe([[0, y], [R * 0.45, y + 0.015], [R * 0.8, y + 0.07], [R, y + 0.17], [R + 0.035, y + 0.185], [R + 0.03, y + 0.21], [R - 0.01, y + 0.2], [R * 0.78, y + 0.1], [R * 0.4, y + 0.045], [0, y + 0.035]], 44),
-    lathe([[0, y - 0.13], [0.05, y - 0.11], [0.06, y - 0.06], [0.03, y - 0.02], [0.1, y + 0.01]], 16),
-    ...bow, rod(new THREE.Vector3(0, -0.12, 0), new THREE.Vector3(0, y + 0.17, -R * 0.97), 0.014),
-    new THREE.TorusGeometry(0.06, 0.016, 8, 18).translate(0, -0.06, 0),
-  ])
+  const bow = [-1, 1].map((s) => rod(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(s * R * 0.97, y + 0.2, 0), 0.02))
+  return { line: merge([hoop(R + 0.02, y + 0.27), hoop(R * 0.5, y + 0.075, 0.01)]), body: merge([
+    lathe([[0, y - 0.03], [R * 0.45, y - 0.01], [R * 0.8, y + 0.07], [R, y + 0.2], [R + 0.05, y + 0.22], [R + 0.05, y + 0.27], [R - 0.01, y + 0.26], [R * 0.78, y + 0.13], [R * 0.4, y + 0.05], [0, y + 0.03]], 40),
+    ...bow, rod(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(0, y + 0.2, -R * 0.97), 0.02), new THREE.SphereGeometry(0.075, 12, 8).translate(0, -0.06, 0),
+  ]) }
 }
 
-/** Balkenwaage mit schwingendem Balken. `lean` > 0 neigt nach rechts. */
+/** Balkenwaage mit schwingendem Balken. Neigung über 0 zieht nach rechts. */
 export class Balance {
   readonly group = new THREE.Group()
   /** Aufhängungen der Schalen, Ursprung am Balkenende */
   readonly pans: [THREE.Group, THREE.Group]
   readonly arm: number
-  lean = 0
   private angle = 0
   private speed = 0
   private sway = 0
   private swaySpeed = 0
-  private beam: THREE.Mesh
+  private beam: THREE.Group
   private target = 0
   constructor(arm: number) {
     this.arm = arm
     parts ??= { stand: standGeometry(), beam: new Map(), pan: panGeometry() }
     let b = parts.beam.get(arm); if (!b) parts.beam.set(arm, (b = beamGeometry(arm)))
-    const m = metal('messing', 1.12), mesh = (g: THREE.BufferGeometry) => { const o = new THREE.Mesh(g, m); o.castShadow = true; return o }
-    this.beam = mesh(b); this.beam.position.y = SCALES.pivot
-    // Stelle 0 = Mensch (rechts), 1 = Gegner (links)
-    this.pans = [new THREE.Group(), new THREE.Group()]
-    for (const p of this.pans) p.add(mesh(parts.pan))
-    this.group.add(mesh(parts.stand), this.beam, ...this.pans)
+    const drawn = (g: Part) => { const o = new THREE.Group(), m = new THREE.Mesh(g.body, paint(OCHRE, { dark: BRASS, cut: 0.3 }, 'messing')); m.castShadow = true; o.add(m, new THREE.Mesh(g.body, ink(0.026)), new THREE.Mesh(g.line, paint(INK, {}, 'strich'))); return o }
+    this.beam = drawn(b); this.beam.position.y = SCALES.pivot
+    // Stelle 0 = Mensch (links), 1 = Gegner (rechts)
+    this.pans = [drawn(parts.pan), drawn(parts.pan)]
+    this.group.add(drawn(parts.stand), this.beam, ...this.pans)
     this.pose()
   }
   tip(angle: number) { this.target = angle }
@@ -86,53 +83,152 @@ export class Balance {
   private pose() {
     const a = -this.angle
     this.beam.rotation.z = a
-    for (const i of [0, 1] as const) { const s = i === 0 ? 1 : -1, p = this.pans[i]; p.position.set(Math.cos(a) * this.arm * s, SCALES.pivot + Math.sin(a) * this.arm * s, 0); p.rotation.z = this.sway * 0.35 }
+    for (const i of [0, 1] as const) { const s = i === 0 ? -1 : 1, p = this.pans[i]; p.position.set(Math.cos(a) * this.arm * s, SCALES.pivot + Math.sin(a) * this.arm * s, 0); p.rotation.z = this.sway * 0.35 }
   }
 }
 
-const materials = new Map<string, THREE.ShaderMaterial>()
+// ---------- Münzen ----------
+let coinGeo: THREE.BufferGeometry | null = null
+/** Münze mit Radius 1 und Dicke 1, Achse y. Bildraum der Textur: links die Fläche, rechts der Rand. */
+export function coinGeometry(): THREE.BufferGeometry {
+  if (coinGeo) return coinGeo
+  const g = coinGeo = new THREE.CylinderGeometry(1, 1, 1, 44).toNonIndexed(), uv = g.getAttribute('uv') as THREE.BufferAttribute, n = g.getAttribute('normal')
+  for (let i = 0; i < uv.count; i++) { const cap = Math.abs(n.getY(i)) > 0.5; uv.setXY(i, cap ? uv.getX(i) * 0.5 : 0.52 + uv.getX(i) * 0.46, uv.getY(i)) }
+  g.clearGroups()
+  return g
+}
+/** Münzbild: die Blüte der Ori als Tuschezeichnung, daneben der geriffelte Rand */
+function coinPicture(light: string, dark: string, line: string) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256
+  const g = c.getContext('2d')!, disc = (r: number, f: string) => { g.fillStyle = f; g.beginPath(); g.arc(128, 128, r, 0, 7); g.fill() }
+  g.fillStyle = INK; g.fillRect(0, 0, 512, 256)
+  disc(118, light); disc(97, line); disc(90, light)
+  g.save(); g.translate(128, 128); g.fillStyle = line
+  for (let i = 0; i < 24; i++) { g.rotate(Math.PI / 12); g.beginPath(); g.arc(0, 107.5, 5, 0, 7); g.fill() }
+  for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.ellipse(0, 52, 13, 30, 0, 0, 7); g.fill() }
+  g.restore(); disc(22, line); disc(12, light)
+  // Rand: Fläche, Riffelung, Tuschekanten
+  g.fillStyle = light; g.fillRect(256, 0, 256, 256); g.fillStyle = dark
+  for (let i = 0; i < 40; i++) g.fillRect(258 + i * 6.25, 0, 2.6, 256)
+  g.fillStyle = INK; g.fillRect(256, 0, 256, 26); g.fillRect(256, 230, 256, 26)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8
+  return t
+}
+const coinPaint = (p: Player) => paint('#ffffff', { dark: '#d9b48c', cut: -0.45, tone: 1.08, map: p === 0 ? coinTex(0) : coinTex(1) }, `muenze-${p}`)
+const coinTexs: THREE.Texture[] = []
+const coinTex = (p: Player) => (coinTexs[p] ??= p === 0 ? coinPicture(OCHRE, BRASS, INK) : coinPicture(RED, WINE, CREAM))
+/** Viele Münzen auf einmal, mit Tuschekontur */
+export class Coins {
+  readonly group = new THREE.Group()
+  private mesh: THREE.InstancedMesh
+  private line: THREE.InstancedMesh
+  constructor(p: Player, n: number, hull: number) {
+    this.mesh = new THREE.InstancedMesh(coinGeometry(), coinPaint(p), n); this.line = new THREE.InstancedMesh(coinGeometry(), ink(hull), n)
+    this.line.instanceMatrix = this.mesh.instanceMatrix; this.mesh.castShadow = true
+    for (const m of [this.mesh, this.line]) { m.frustumCulled = false; m.count = 0 }
+    this.group.add(this.mesh, this.line)
+  }
+  get room() { return this.mesh.instanceMatrix.count }
+  set(i: number, m: THREE.Matrix4) { if (i < this.room) this.mesh.setMatrixAt(i, m) }
+  show(n: number) { this.mesh.count = this.line.count = Math.min(n, this.room); this.mesh.instanceMatrix.needsUpdate = true }
+  dispose() { this.group.removeFromParent(); this.mesh.dispose(); this.line.dispose() }
+}
+
+// ---------- gezeichnete Zeichen ----------
+const shaders = new Map<string, THREE.ShaderMaterial>()
 /** Eigene Programme bleiben übersetzt, damit die nächste Auszählung nicht ruckelt */
-const shared = (name: string, make: () => THREE.ShaderMaterial) => { let m = materials.get(name); if (!m) materials.set(name, (m = make())); return m }
+const shared = (name: string, make: () => THREE.ShaderMaterialParameters) => { let m = shaders.get(name); if (!m) shaders.set(name, (m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, ...make() }))); return m }
+const lin = (c: THREE.ColorRepresentation) => { const v = new THREE.Color(c); return `vec3(${v.r.toFixed(4)}, ${v.g.toFixed(4)}, ${v.b.toFixed(4)})` }
+const PLAIN = 'varying vec2 vP; void main(){ vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 
-/** Lichtkegel aus der Lampe, wahlweise mit Farbe je Seite */
-export class Cone {
-  readonly mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>
-  constructor(height = 7, r0 = 0.25, r1 = 1.75) {
-    const m = shared('kegel', () => new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, fog: false,
-      uniforms: { uK: { value: 0 }, uC: { value: new THREE.Color(1, 0.8, 0.5) } },
-      vertexShader: 'varying vec3 vN, vV; varying float vH; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; vH = uv.y; gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform float uK; uniform vec3 uC; varying vec3 vN, vV; varying float vH; void main(){ float f = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(uC, uK * 0.34 * pow(f, 2.2) * smoothstep(0.0, 0.16, vH) * (0.35 + 0.65 * vH)); }',
-    })); m.uniforms.uK!.value = 0; (m.uniforms.uC!.value as THREE.Color).setRGB(1, 0.8, 0.5)
-    this.mesh = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, height, 48, 1, true).translate(0, height / 2, 0), m)
-    this.mesh.renderOrder = 12
+/** Zielband quer über beide Seiten: rot-creme gestreift. Reißt an einer Stelle, beide Hälften fallen herab. */
+export class Ribbon {
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
+  constructor(width: number, height = 0.17) {
+    const m = shared('band', () => ({
+      side: THREE.DoubleSide, uniforms: { uOpen: { value: 0 }, uX: { value: 0 }, uT: { value: 0 }, uShow: { value: 0 }, uShake: { value: 0 }, uW: { value: 1 } },
+      vertexShader: `uniform float uOpen, uX, uT, uShow, uShake, uW; varying vec2 vP; void main(){
+        vP = vec2(position.x, uv.y * 2.0 - 1.0); vec3 p = position; p.y += uShake * 0.09 * sin(p.x * 5.0 + uT * 46.0) + 0.012 * sin(p.x * 2.2 + uT * 3.0);
+        if (uOpen > 0.0) { float s = p.x < uX ? -1.0 : 1.0, end = s * uW * 0.5, d = abs(end - p.x), a = -1.45 * min(1.0, uOpen * uOpen * 1.5) ;
+          vec2 dir = vec2(-s * cos(a), sin(a)), nor = vec2(s * sin(a), cos(a)); float wave = 0.16 * sin(d * 5.0 - uOpen * 13.0) * uOpen * smoothstep(0.0, 1.0, d);
+          p.xy = vec2(end, 0.0) + dir * d + nor * (p.y + wave); }
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
+      fragmentShader: `uniform float uOpen, uX, uShow, uW; varying vec2 vP; ${KEEP} void main(){
+        if (abs(vP.x) > uShow * uW * 0.5) discard; if (uOpen > 0.0 && abs(vP.x - uX) < 0.05 + 0.05 * abs(fract(vP.y * 1.5) - 0.5)) discard;
+        float s = fract((vP.x + vP.y * 0.07) * 2.6), w = fwidth(vP.x) * 2.6; vec3 c = mix(${lin(RED)}, ${lin(CREAM)}, smoothstep(0.5 - w, 0.5 + w, s) * smoothstep(1.0, 1.0 - 2.0 * w, s));
+        c = mix(c, ${lin(INK)}, smoothstep(0.66, 0.74, abs(vP.y))); gl_FragColor = vec4(keepPaint(c), 1.0 - smoothstep(0.75, 1.0, uOpen)); }`,
+    }))
+    for (const k of ['uOpen', 'uX', 'uShow', 'uShake']) m.uniforms[k]!.value = 0
+    m.uniforms.uW!.value = width
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height, 90, 1), m); this.mesh.frustumCulled = false
   }
-  get k() { return this.mesh.material.uniforms.uK!.value as number }
-  set k(v: number) { this.mesh.material.uniforms.uK!.value = v }
-  color(c: THREE.Color) { (this.mesh.material.uniforms.uC!.value as THREE.Color).copy(c) }
+  u(name: 'uOpen' | 'uX' | 'uT' | 'uShow' | 'uShake', v: number) { this.mesh.material.uniforms[name]!.value = v }
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose() }
 }
 
-/** Leuchtende Linie quer über beide Seiten (Mehrheit, Ziel). Reißt beim Durchbruch auf. */
-export class Mark {
-  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
-  constructor(width: number) {
-    const m = shared('linie', () => new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-      uniforms: { uK: { value: 0 }, uOpen: { value: 0 }, uX: { value: 0 }, uT: { value: 0 }, uC: { value: new THREE.Color(1, 0.72, 0.3) } },
-      vertexShader: 'varying vec2 vP; void main(){ vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform float uK, uOpen, uX, uT; uniform vec3 uC; varying vec2 vP; void main(){
-        float y = vP.y - uOpen * 0.35 * sin(vP.x * 17.0 + uT * 22.0) * exp(-abs(vP.x - uX) * 3.0);
-        float core = exp(-y * y * 676.0), halo = exp(-abs(y) * 11.0) * 0.1;
-        float a = (core * 1.6 + halo) * smoothstep(1.0, 0.82, abs(vP.x)) * (uOpen > 0.0 ? smoothstep(uOpen * 1.6 - 0.25, uOpen * 1.6, abs(vP.x - uX)) : 1.0);
-        gl_FragColor = vec4(uC * (1.0 + core * 1.5), a * uK * (0.9 + 0.1 * sin(uT * 9.0 + vP.x * 5.0))); }`,
-    })); m.uniforms.uK!.value = m.uniforms.uOpen!.value = 0; (m.uniforms.uC!.value as THREE.Color).setRGB(1, 0.72, 0.3)
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, 0.7), m); this.mesh.renderOrder = 14
+/** Zackenstern aus dem Comic: Tusche, Rot, Creme. Radius 1. */
+export function star(front = false): THREE.Group {
+  const g = new THREE.Group()
+  starGeo ??= [1, 0.88, 0.6].map((k, j) => {
+    const s = new THREE.Shape(), n = 13
+    for (let i = 0; i < n * 2; i++) { const a = (i / n) * Math.PI, r = k * (i & 1 ? 0.56 - 0.05 * j : 0.8 + 0.2 * Math.abs(Math.sin(i * 2.7))); s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r) }
+    return new THREE.ShapeGeometry(s)
+  })
+  for (const [i, c] of [INK, RED, CREAM].entries()) { const m = new THREE.Mesh(starGeo[i]!, front ? paint(c, {}, `flach-${c}`) : paint(c, { flat: true }, `strahl-${c}`)); m.position.z = i * 0.02; if (!front) m.renderOrder = -690 + i; g.add(m) }
+  return g
+}
+let starGeo: THREE.BufferGeometry[] | null = null
+
+/** Plakatstrahlen hinter einem Auftritt, Radius 1. Gemalt über Tisch und Gegner, aber hinter Karten, Tasse und Schild. */
+export class Rays {
+  readonly group = new THREE.Group()
+  constructor(beam: THREE.ColorRepresentation, disc: THREE.ColorRepresentation) {
+    const N = 16, wedge = (r0: number, r1: number, grow: number) => {
+      const s: THREE.Shape[] = []
+      for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, h = Math.PI / N / 2, at = (r: number, side: number) => { const q = a + side * (h + grow / r); return new THREE.Vector2(Math.cos(q) * r, Math.sin(q) * r) }; s.push(new THREE.Shape([at(r0, -1), at(r1 * (i & 1 ? 0.93 : 1), -1), at(r1 * (i & 1 ? 0.93 : 1), 1), at(r0, 1)])) }
+      return new THREE.ShapeGeometry(s)
+    }
+    rayGeo ??= [wedge(0.1, 1, 0.012), new THREE.CircleGeometry(0.812, 64), new THREE.CircleGeometry(0.8, 64), wedge(0.1, 0.988, 0.004), wedge(0.1, 0.988, 0)]
+    for (const [i, c] of [INK, INK, disc, INK, beam].entries()) {
+      const m = new THREE.Mesh(rayGeo[i]!, paint(c, { flat: true }, `strahl-${c}`)); m.renderOrder = -700 + i; m.frustumCulled = false; this.group.add(m)
+    }
+    this.group.scale.setScalar(0.001)
   }
-  u(name: 'uK' | 'uOpen' | 'uX' | 'uT', v: number) { this.mesh.material.uniforms[name]!.value = v }
-  color(c: THREE.Color) { (this.mesh.material.uniforms.uC!.value as THREE.Color).copy(c) }
+}
+let rayGeo: THREE.BufferGeometry[] | null = null
+
+/** Harter Lichtfleck eines Verfolgers auf dem Tisch */
+export class Spot {
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
+  constructor() {
+    const m = shared('fleck', () => ({
+      blending: THREE.AdditiveBlending, uniforms: { uK: { value: 0 } }, vertexShader: PLAIN,
+      fragmentShader: `uniform float uK; varying vec2 vP; void main(){ float r = length(vP), e = fwidth(r); float a = smoothstep(1.0, 1.0 - e * 1.5, r) * 0.55 + smoothstep(0.8, 0.8 - e * 1.5, r) * 0.45; gl_FragColor = vec4(vec3(0.62, 0.36, 0.16), a * uK); }`,
+    }))
+    m.uniforms.uK!.value = 0
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), m); this.mesh.renderOrder = 2; this.mesh.position.y = 0.006
+  }
+  set k(v: number) { this.mesh.material.uniforms.uK!.value = v }
+  get k() { return this.mesh.material.uniforms.uK!.value as number }
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose() }
+}
+
+/** Gezeichnete Staubwolken: Kreise mit Tuscherand, die auseinanderfahren und zusammenschrumpfen */
+export class Puffs {
+  readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
+  constructor(n: number) {
+    const m = shared('staub', () => ({
+      uniforms: {}, vertexShader: 'varying vec2 vP; void main(){ vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec2 vP; ${KEEP} float cloud(vec2 p){ return min(min(length(p - vec2(-0.46, -0.24)) - 0.5, length(p - vec2(0.5, -0.3)) - 0.44), length(p - vec2(0.04, 0.18)) - 0.62); }
+        void main(){ float e = fwidth(vP.x), d = cloud(vP); if (d > 0.0) discard; vec3 c = mix(${lin('#E9CFA0')}, ${lin('#B98F5E')}, smoothstep(-e, e, cloud(vP + vec2(-0.1, 0.16)) + 0.12)); c = mix(c, ${lin(INK)}, smoothstep(-0.1 - e, -0.1 + e, d)); gl_FragColor = vec4(keepPaint(c), smoothstep(0.0, -e, d)); }`,
+    }))
+    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), m, n); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6
+  }
+  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.dispose() }
 }
 
 /** Speicher freigeben, die Formen bleiben für die nächste Runde erhalten */
-export function releaseProps() { parts?.stand.dispose(); parts?.pan.dispose(); for (const b of parts?.beam.values() ?? []) b.dispose() }
+export function releaseProps() {
+  for (const p of parts ? [parts.stand, parts.pan, ...parts.beam.values()] : []) { p.body.dispose(); p.line.dispose() }
+  coinGeo?.dispose(); for (const g of [...(starGeo ?? []), ...(rayGeo ?? [])]) g.dispose(); for (const t of coinTexs) t.dispose()
+}

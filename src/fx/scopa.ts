@@ -1,14 +1,15 @@
 import * as THREE from 'three'
 import type { CardView, Pose } from '../cards/card.ts'
-import { inCubic, inOutCubic, inOutSine, inQuad, outBack, outCubic, outExpo, outQuad } from '../core/ease.ts'
+import { inCubic, inOutCubic, inOutSine, outBack, outCubic, outQuart } from '../core/ease.ts'
 import { clamp, lerp, reducedMotion, rnd, smooth } from '../core/util.ts'
 import { SETTEBELLO } from '../game/types.ts'
-import type { Shot } from '../stage/camera.ts'
+import { framing } from '../stage/camera.ts'
 import type { Fx, Take } from './context.ts'
-import { burst, hot, ring } from './particles.ts'
+import { rim } from './scopa/cracks.ts'
 import { getKit, type Kit } from './scopa/kit.ts'
-import { exposure, facing, Frame, keepIn, mixShot, orient, TAU, turned, V } from './scopa/staging.ts'
-import type { Letter } from './scopa/title.ts'
+import type { Letter } from './scopa/letters.ts'
+import { TAU } from './scopa/paint.ts'
+import { expose, punch, ringing, turned, V, View } from './scopa/staging.ts'
 import { goldenSeven } from './settebello.ts'
 
 export interface ScopaInfo {
@@ -18,357 +19,274 @@ export interface ScopaInfo {
   nth: number
 }
 
-/** Baut Buchstaben, Besen und Wirbel vorab, damit die erste Scopa nicht ruckelt. Beim Laden aufrufen. */
+/** Baut Lettern, Risse und Sterne vorab, damit die erste Scopa nicht ruckelt. Beim Laden aufrufen. */
 export function prepareScopa(fx: Fx): void { getKit(fx) }
 
-/** Scopa (Stufe 5): Karte schlägt ein, der Marmor reißt, ein goldener Besen fegt den Tisch leer, der Ätna bricht aus, SCOPA! */
+/** Scopa: Stille. Die Karte schlägt ein, der Tisch fliegt leer, der Ätna bricht aus, S-C-O-P-A donnert auf den Marmor, alles verschluckt der Tisch. */
 export async function scopa(fx: Fx, take: Take, info: ScopaInfo): Promise<void> {
-  if (reducedMotion()) return calmScopa(fx, take)
+  if (reducedMotion()) return calmScopa(fx, take, info)
   const show = new Show(fx, take, info)
   try { await show.run() } finally { show.end() }
 }
 
-/** Zeiten nach den Klängen: scopaCharge reißt nach 1,56 s ab, scopaHit hat seinen Schlussschlag 1,04 s nach dem Einschlag */
-const CHARGE = 1.56, STOP = 0.1, RAMP = 0.12, SWEEP = 0.885
-const HIT = V(0, 0, -0.3)
-/** Schlussbild: tief über dem Marmor, zwischen Lampe und Tisch hindurch auf das Fenster */
-const EYE = 3
+/**
+ * Zeiten in echten Sekunden, ausgerichtet an den Klängen: scopaCharge gipfelt am Schlag, scopaHit schlägt 1,06 s später noch einmal zu,
+ * dort steht der erste Buchstabe. Die Stöße von eruption (0,77 / 1,3 / 1,85) liegen auf S, O und A.
+ */
+const HIT = 1.15, STOP = 0.13, WORD = HIT + 1.06, GAP = 0.27, LAST = WORD + 4 * GAP, READ = LAST + 0.98, HOME = 1.3, FLY = 0.15
+interface Cue { at: number; go: () => void }
+/** Karte im Wirbel */
+interface Flier { c: CardView; from: Pose; /** Platz im Kreis */ slot: number; lag: number; /** Umdrehungen beim Hochreißen */ turns: number; /** Schräglage und Takt des Schaukelns */ lean: number; sway: number; /** zeigt am Ende den Rücken */ under: boolean; back: Pose }
 
 class Show {
   private fx: Fx; private take: Take; private info: ScopaInfo; private k: Kit
-  private lava: boolean
-  private accent: THREE.Color; private pale: THREE.Color
   private wide: number
-  /** Laufende Nebenbewegungen, auf die am Ende gewartet wird */
-  private side: Promise<unknown>[] = []
+  /** Schlussbild, nach ihm richtet sich alles aus */
+  private view: View
+  private shot
+  private zoom: number; private horizon: number; private homeHorizon: number
+  private hero: CardView; private flat: Pose; private hover: Pose; /** Schwebt über dem Schriftzug */ private float: Pose
+  private fliers: Flier[]
+  private hands: { c: CardView; mine: boolean; k: number }[]
+  /** Eigenes Licht für den Gegner im Dunkeln, 0..1 */
+  private face = 0
+  private tones = new Map<CardView, number>()
   private stop: () => void
-  /** Schlussbild und seine Bildebenen für Schrift und Karten */
-  private far: Shot; private near: Shot; private word: Frame; private fan: Frame
-  private order: CardView[]
-  /** Die goldene 7, wenn sie dabei ist, und die Karte, die im Schlussbild vorn steht */
-  private seven: CardView | null; private front: CardView
-  /** Wie stark die Belichtung der Karten nachgeregelt wird */
-  private meter = 0
-  private landed = new Set<Letter>()
-  /** Handkarten im Vordergrund, sie weichen aus dem Bild */
-  private hands: CardView[]
+  private at: THREE.Vector3
+  /** Belichtung des ganzen Bildes und zusätzliche Verdunklung der Lampen über dem Tisch */
+  private light = 1
+  private dark = 1
+  /** Kreisbahn der Karten im Bild: Mitte, Halbachsen, Höhe über dem Tisch */
+  private orbit = { v: 0, u: 0, h: 0, y: 0 }
 
   constructor(fx: Fx, take: Take, info: ScopaInfo) {
-    this.fx = fx; this.take = take; this.info = info; this.k = getKit(fx)
-    this.lava = take.player === 1; this.wide = fx.layout.wide
-    this.accent = this.lava ? hot('#ff4a14', 1.7) : hot('#ffb53a', 1.6); this.pale = this.lava ? hot('#ff9a5a', 1.5) : hot('#ffe2a0', 1.5)
-    this.order = [...take.taken, take.card]
-    this.seven = info.settebello ? this.order.find((c) => c.id === SETTEBELLO) ?? null : null; this.front = this.seven ?? take.card
-    this.hands = fx.cards.filter((c) => !this.order.includes(c) && c.root.position.z > 3 && c.root.position.y > 0.4)
-    this.far = { pos: V(0, EYE, 12), look: V(0, EYE, -20), fov: 50, roll: 0 }; this.near = { pos: V(0, EYE, 10.9), look: V(0, EYE, -20), fov: 50, roll: 0 }
-    const a = fx.stage.rig.aspect
-    this.word = new Frame(this.near, a, 8.4); this.fan = new Frame(this.near, a, 7.2)
-    const k = this.k; k.reset(); k.root.visible = true
-    k.title.tint(this.lava); k.cracks.tint(this.lava)
-    k.tails.u.uC.value.copy(this.accent); k.threads.u.uC.value.copy(this.accent).multiplyScalar(0.55); k.funnel.u.uC.value.set(this.lava ? 0xff5a20 : 0xffb050).multiplyScalar(0.5)
-    k.broom.u.uHotC.value.copy(this.accent)
-    this.stop = fx.clock.onTick((_, t) => {
-      k.time.value = t % 600
-      for (const c of this.order) c.u.uTone.value = lerp(1, exposure(c, fx.stage), this.meter)
-      if (k.tails.mesh.visible) k.tails.update((i) => this.order[i]?.root.position ?? null)
-    })
-    for (const c of this.order) c.halt()
-  }
-  private go(p: Promise<unknown>) { this.side.push(p) }
-  private play(...a: Parameters<Fx['audio']['play']>) { this.fx.audio.play(...a) }
-  private cam(s: Shot) { void this.fx.stage.rig.move(s, 0) }
+    this.fx = fx; this.take = take; this.info = info; const k = this.k = getKit(fx), w = this.wide = fx.layout.wide, { rig } = fx.stage
+    this.shot = rig.shotFor('spiel'); const quiet = framing(rig.aspect); this.homeHorizon = quiet.horizon; rim.value = quiet.edgeZ; this.zoom = lerp(1.12, 1.05, w); this.horizon = lerp(0.385, 0.42, w)
+    const view = this.view = new View(rig.closer(this.shot, this.zoom, this.horizon), rig.aspect)
+    k.reset(); if (info.nth > 1) k.title.badge(info.nth); k.title.arrange(view, lerp(0.86, 0.95, w), lerp(0.93, 0.56, w), lerp(1.3, 1, w))
+    this.hero = take.card
+    const all = [...take.taken, take.card]; for (const c of all) c.halt()
+    this.at = view.over(0.5, lerp(0.565, 0.61, w), 0)
+    this.flat = { pos: this.at.clone().setY(0.16), quat: new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), 0.05), scale: lerp(1.18, 1.06, w) }
+    const mid = view.over(0.5, lerp(0.51, 0.475, w), 1.75); this.float = { pos: mid, quat: view.card.clone(), scale: view.fit(mid, 0.3, lerp(0.17, 0.215, w)) }
+    const home = new View(this.shot, rig.aspect), high = home.over(0.5, lerp(0.53, 0.57, w), lerp(3, 2.6, w)); this.hover = { pos: high, quat: view.card.clone(), scale: home.fit(high, 0.36, 0.3) }
 
-  /** Handkarten zum Spieler hin aus dem Bild ziehen, 0 = am Platz */
-  private duck(k: number) { for (const c of this.hands) c.mesh.position.set(0, -0.3 * k, 3.6 * k) }
+    // Der Wirbel: genommene Karten, dazu die obersten aus dem eigenen Stapel, notfalls dem anderen, damit es immer ein Sturm wird
+    const top = (who: 0 | 1) => { const p = fx.layout.pile(who, 0).pos; return fx.cards.filter((c) => !all.includes(c) && c.flat && Math.abs(c.root.position.x - p.x) < 0.25 && Math.abs(c.root.position.z - p.z) < 0.25 && c.root.position.y > 0).sort((a, b) => b.root.position.y - a.root.position.y) }
+    const extra = [...top(take.player), ...top(take.player === 0 ? 1 : 0)].slice(0, Math.max(0, 7 - take.taken.length))
+    const list = [...take.taken, ...extra], side = (c: CardView) => Math.atan2(-(c.root.position.z - this.at.z), c.root.position.x - this.at.x + 0.01), sorted = [...list].sort((a, b) => side(a) - side(b)), turn = list.length ? side(sorted[0]!) : 0
+    this.fliers = list.map((c, i) => ({ c, from: c.pose, slot: turn + (sorted.indexOf(c) / list.length) * TAU, lag: i * 0.018, turns: (i % 2 ? 1 : -1) * (1 + (i % 2)), lean: rnd(-0.45, 0.45), sway: rnd(0, TAU), under: i % 3 === 2, back: i < take.taken.length ? take.toPile[i]! : c.pose }))
+    this.hands = fx.cards.filter((c) => !all.includes(c) && !c.flat && c.root.position.y > 0).map((c) => ({ c, mine: c.root.position.z > 0, k: rnd(-1, 1) }))
+    k.wisp.place(fx.world, view.sheet)
+    // Läuft nach dem Raumlicht der Welt: Das Gesicht bleibt im Dunkeln sichtbar
+    this.stop = fx.clock.onTick((_, t) => {
+      const g = fx.world.guest.u.uLevel, { lamp, fill, moon, post } = fx.stage; g.value = Math.max(g.value, this.face); k.wisp.u.uTime.value = t % 600
+      lamp.intensity *= this.dark; fill.intensity *= this.dark; moon.intensity *= this.dark ** 1.6; post.u.uExposure.value = this.light
+      for (const [c, want] of this.tones) c.u.uTone.value = want > 0 ? lerp(1, expose(c, fx.stage, 1 / this.light), want) : 1
+    })
+  }
+  private play(...a: Parameters<Fx['audio']['play']>) { this.fx.audio.play(...a) }
+  /** Ein Akt: `frame` bekommt die Sekunden seit Beginn, die Einsätze kommen je einmal dran */
+  private act(dur: number, frame: (s: number) => void, cues: Cue[]) {
+    const left = [...cues].sort((a, b) => a.at - b.at)
+    return this.fx.clock.tween(dur, (t) => { const s = t * dur; while (left.length && s >= left[0]!.at) left.shift()!.go(); frame(s) }, undefined, { real: true })
+  }
+  private cam(zoom: number, horizon: number, x: number, roll: number) { const { rig } = this.fx.stage, s = rig.closer(this.shot, zoom, horizon, x); s.roll = roll; void rig.move(s, 0) }
 
   async run() {
-    if (this.seven) { const u = this.seven.u.uGold; this.go(this.fx.clock.tween(1.2, (t) => { u.value = 0.7 * t })) }
-    await this.charge()
-    await this.strike()
-    await this.sweep()
-    await this.word3d()
-    await this.homeward()
-    await Promise.all(this.side)
+    await this.act(READ, (s) => this.storm(s), this.stormCues())
+    if (this.info.settebello) await this.golden()
+    await this.act(HOME, this.homeward(), this.homeCues())
   }
   /** Alles auf Anfang, auch nach einem Abbruch */
   end() {
     const { fx, k } = this
-    this.stop(); k.reset(); fx.clock.scale = 1
-    fx.stage.post.u.uDim.value = 0; fx.stage.post.u.uExposure.value = 1; fx.stage.post.u.uSaturation.value = 1; fx.stage.post.glow(0.55)
-    this.duck(0)
-    this.order.forEach((c, i) => { c.halt(); c.calm(); c.set(this.take.toPile[i]!) })
+    this.stop(); k.reset(); void fx.stage.rig.home(0); fx.clock.scale = 1; fx.stage.post.u.uExposure.value = 1; fx.stage.post.glow(0.55)
+    this.fliers.forEach((f) => { f.c.halt(); f.c.calm(); f.c.set(f.back) }); this.hero.halt(); this.hero.calm(); this.hero.set(this.take.toPile.at(-1)!)
+    for (const h of this.hands) { h.c.mesh.position.set(0, 0, 0); h.c.mesh.rotation.set(0, 0, 0) }
   }
 
-  // ---------- 1 Atem anhalten ----------
-  private async charge() {
-    const { fx, k, take, wide } = this, { clock, world, stage } = fx, card = take.card, from = card.pose, rig = stage.rig
-    this.play('cardLift'); this.play('scopaCharge')
-    world.mood(0.3, 0.9); void stage.post.dim(0.45, 0.9, V(0, 3, 0), 0.5)
-    const start = rig.shot, high: Shot = { pos: V(-1.7, 5.4, lerp(9.4, 8.2, wide)), look: V(0, 3.0, 0), fov: lerp(50, 46, wide), roll: -0.05 }, low: Shot = { pos: V(-1.6, lerp(6.6, 5.4, wide), lerp(6.6, 6.0, wide)), look: V(0, 0.4, -0.1), fov: 52, roll: 0.05 }
-    const hover = V(0, 4.0, 0.4), top = V(0, 4.75, 0.2), mid = from.pos.clone().lerp(hover, 0.5).add(V(0, 1.2, take.player === 0 ? 0.8 : 0))
-    const curve = new THREE.QuadraticBezierCurve3(from.pos, mid, hover), q = new THREE.Quaternion(), land = this.flat(), base = take.taken.map((c) => c.pose), phase = take.taken.map(() => rnd(0, 9))
-    k.threads.mesh.visible = true; k.threads.u.uMode.value = 0; k.threads.u.uW.value = 0.028
-    const cam = stage.rig.camera, eye = V()
-    // Adern pulsieren wie ein Herzschlag, immer schneller
-    for (const [at, p] of [[0.35, 0.25], [0.75, 0.35], [1.05, 0.45], [1.28, 0.6]] as const) this.go(clock.wait(at).then(() => world.veins(HIT, p, 0.5, this.accent)))
-    await clock.tween(CHARGE, (t) => {
-      const s = t * CHARGE, up = outCubic(clamp(s / 0.62)), wait = smooth(0.5, 1.22, s), back = smooth(1.12, 1.32, s), fall = clamp((s - 1.3) / (CHARGE - 1.3)), drop = fall ** 3.2
-      // Karte: steigt, schwebt, holt aus, stürzt
-      const p = card.root.position
-      curve.getPoint(up, p); p.lerp(top, back); p.y += 0.12 * wait; p.lerp(land.pos, drop)
-      const shiver = 0.018 * wait * (1 - fall); p.x += Math.sin(s * 71) * shiver; p.y += Math.sin(s * 83 + 1) * shiver
-      const z = lerp(from.scale, 1.35, up); keepIn(p, cam, 0.56 * z, 0.86 * z, smooth(0.15, 0.6, up) * (1 - smooth(0, 0.3, fall)))
-      facing(p, cam.position, q); turned(q, Math.sin(s * 2.2) * 0.12 * wait - 0.1 * back, -0.75 * back)
-      card.root.quaternion.copy(from.quat).slerp(q, smooth(0, 0.85, up)).slerp(land.quat, smooth(0.35, 1, drop))
-      card.root.scale.setScalar(lerp(from.scale, 1.35, up) * (1 + 0.12 * wait - 0.02 * fall)); card.bend(0.35 * Math.sin(Math.PI * up) - 0.5 * back + 0.5 * drop)
-      card.u.uRim.value.copy(this.accent).multiplyScalar(0.32 * wait + 0.16 * back)
-      // Tischkarten zittern, die Kanten heben sich zur Karte hin
-      take.taken.forEach((c, i) => {
-        const b = base[i]!, press = 1 - smooth(0.6, 0.95, fall), a = wait * wait * press, w = s * 46 + phase[i]!
-        c.root.position.set(b.pos.x + Math.sin(w * 1.3) * 0.022 * a, b.pos.y + (0.05 + 0.03 * Math.sin(w * 2.1)) * a + 0.1 * back * press, b.pos.z + Math.cos(w * 1.7) * 0.022 * a)
-        c.root.quaternion.copy(b.quat); turned(c.root.quaternion, Math.sin(w) * 0.035 * a, Math.sin(w * 1.9) * 0.05 * a, Math.cos(w * 1.5) * 0.05 * a); c.bend(0.3 * a, i % 2 ? 'diag' : 'short')
-        c.u.uRim.value.copy(this.accent).multiplyScalar(0.4 * a * (0.6 + 0.4 * Math.sin(s * 14 + i)))
-      })
-      this.duck(inOutCubic(clamp((s - 0.3) / 0.7))); this.meter = smooth(0, 0.15, s)
-      // Die Fäden enden hinter der Karte, ihr Bild bleibt frei
-      k.threads.u.uTo.value.copy(p).addScaledVector(eye.copy(p).sub(cam.position).normalize(), 0.4); k.threads.u.uAmt.value = smooth(0.15, 0.8, s) * (1 - smooth(1.2, 1.4, s)) * 0.9
-      this.cam(s < 1.25 ? mixShot(start, high, inOutSine(clamp(s / 1.25))) : mixShot(high, low, inQuad(clamp((s - 1.25) / (CHARGE - 1.25)))))
-    })
-    k.threads.u.uAmt.value = 0
+  // ---------- Stille, Schlag, Sturm, Schrift ----------
+  private stormCues(): Cue[] {
+    const { fx, k, take } = this, { world, clock, stage } = fx, mine = take.player === 0, cue = (at: number, go: () => void): Cue => ({ at, go })
+    return [
+      // Die Lampe flackert und geht aus, nur ein Rauchfaden bleibt
+      cue(0, () => { fx.audio.duck(1, 5.4); this.play('cardLift'); this.play('scopaCharge', { rate: 1.5 / 1.1, delay: 0.05, gain: 0.9 }); world.mood(0.5, 0.07) }),
+      cue(0.09, () => world.mood(0.85, 0.05)), cue(0.17, () => world.mood(0.3, 0.05)), cue(0.24, () => world.mood(0.6, 0.05)), cue(0.31, () => { world.mood(0, 0.22); stage.post.glow(0); k.wisp.group.visible = true }),
+      cue(0.34, () => this.play('heartbeat', { gain: 0.9 })), cue(0.8, () => this.play('heartbeat', { gain: 1.1, rate: 1.05 })),
+      // Er schaut auf, das Lachen vergeht ihm, dann sieht er sie fallen
+      cue(0.36, () => world.guest.react('denkt', 1)),
+      cue(HIT - 0.09, () => world.guest.react(mine ? 'schock' : 'freut', this.info.settebello ? 6.4 : 4.4)),
+      cue(HIT, () => {
+        this.play('scopaHit'); this.play('cardStorm', { delay: STOP })
+        clock.scale = 0.02; stage.rig.shake(0.75); k.crack.put(this.at.x, this.at.z, 0.3); k.star.group.position.copy(this.flat.pos); k.star.group.quaternion.copy(this.view.sheet)
+        world.jolt(this.at, 1)
+      }),
+      cue(HIT + STOP, () => {
+        clock.scale = 0.55; world.mood(0.1, 0.1); stage.post.glow(0.16); world.veins(this.at, 1, 2.4, '#ff9a1a')
+        const d = k.debris, up = this.at.clone().setY(0.1)
+        d.emit({ at: up, kind: 'chip', count: 26, area: V(0.5, 0, 0.7), push: V(0, 6, 0.6), spread: V(4.6, 3, 3.4), gravity: 9, size: [0.05, 0.13], life: [0.8, 1.6] })
+        d.emit({ at: up, kind: 'ember', count: 22, area: V(0.5, 0, 0.7), push: V(0, 6.5, 0), spread: V(3.4, 3, 2.6), gravity: 5, drag: 0.6, size: [0.04, 0.09], life: [0.9, 1.9] })
+        for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU + rnd(-0.2, 0.2); d.emit({ at: up.clone().add(V(Math.cos(a) * 0.65, 0, Math.sin(a) * 0.95)), kind: 'puff', count: 1, push: V(Math.cos(a) * 5.4, 0.5, Math.sin(a) * 4.6), spread: V(0.6, 0.3, 0.6), drag: 4.5, size: [0.3, 0.52], life: [0.45, 0.75] }) }
+      }),
+      // Der Berg antwortet
+      cue(HIT + 0.29, () => { world.erupt(1); this.play('eruption') }),
+      cue(HIT + 0.5, () => this.play('whoosh', { gain: 0.8, rate: 1.15, pan: 0.4 })),
+      cue(WORD - 0.02, () => { clock.scale = 1 }),
+      ...k.title.letters.map((l, i) => cue(WORD + i * GAP, () => this.land(l, i))),
+      cue(LAST + 0.12, () => this.play('cheer')),
+      ...(this.info.nth > 1 ? [cue(LAST + 0.32, () => this.land(k.title.badge(this.info.nth), 5))] : []),
+    ]
   }
-  /** Lichtstoß: hebt nur, was schon leuchtet, die Schatten bleiben schwarz */
-  private punch(k: number, dur: number) { const u = this.fx.stage.post.u.uExposure; this.go(this.fx.clock.tween(dur, (t) => { u.value = 1 + (k - 1) * (1 - t) ** 2 }, undefined, { real: true })) }
-  /** Lage der gespielten Karte nach dem Einschlag */
-  private flat(): Pose { return { pos: V(HIT.x, 0.05 + 0.012 * this.take.taken.length, HIT.z + 0.25), quat: new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), 0.06), scale: 1.35 } }
+  /** Ein Buchstabe schlägt auf: Beben, Riss, Staub, Splitter */
+  private land(l: Letter, i: number) {
+    const { fx, k, view } = this, { stage, world } = fx, last = i === 4, foot = l.home.clone().addScaledVector(view.up, -l.half[1]), d = k.debris
+    this.play('letterSlam', { gain: last ? 1.15 : i === 5 ? 0.55 : 0.8, rate: last ? 0.8 : i === 5 ? 1.25 : 0.92 + i * 0.05, pan: clamp(l.home.x / 4, -0.6, 0.6) })
+    stage.rig.shake(last ? 0.62 : i === 5 ? 0.2 : 0.34)
+    if (i < 5) { k.small[i]!.put(foot.x, foot.z - 0.12, i * 1.9, lerp(0.8, 1, this.wide)); world.jolt(foot, last ? 0.9 : 0.4) }
+    const g = V(l.home.x, 0.12, foot.z)
+    for (let n = 0; n < (last ? 7 : 5); n++) { const s = n % 2 ? 1 : -1, o = l.half[0] * rnd(0.3, 1); d.emit({ at: g.clone().add(V(o * s, 0, rnd(-0.1, 0.15))), kind: 'puff', count: 1, push: V(s * rnd(1.2, 3.4), rnd(0.2, 1), rnd(0.3, 1.8)), drag: 4, size: last ? [0.26, 0.46] : [0.2, 0.36], life: [0.4, 0.65] }) }
+    d.emit({ at: g, kind: 'chip', count: last ? 9 : 5, area: V(l.half[0], 0, 0.1), push: V(0, 4, 1), spread: V(2.6, 1.6, 1.2), gravity: 11, size: [0.04, 0.1], life: [0.5, 0.9] })
+    if (last) { world.veins(this.at, 0.7, 2.2, '#ff9a1a'); d.emit({ at: g, kind: 'ember', count: 14, area: V(2, 0, 0.3), push: V(0, 4.4, 0), spread: V(2, 1.6, 1), gravity: 3.4, drag: 0.5, size: [0.035, 0.08], life: [0.8, 1.6] }) }
+  }
+  private storm(s: number) {
+    const { k, wide } = this, t = s - HIT, f = t - STOP
+    // Kamera: Atem anhalten, beim Schlag ins Bild gerissen, dann langsam auf den Schriftzug zu
+    let zoom = t < 0 ? lerp(1, 1.075, inOutSine(clamp(s / HIT))) : t < STOP ? 1.13 : lerp(0.985, this.zoom, inOutSine(clamp(f / (LAST - HIT - STOP)))) + 0.14 * punch(f, 14)
+    let roll = t < 0 ? 0.012 * smooth(0.3, HIT, s) : t < STOP ? -0.03 : 0.018 * Math.cos(f * 1.5) * (1 - smooth(1.4, 2.4, f)) - 0.045 * punch(f, 9)
+    k.title.letters.forEach((_, i) => { const d = s - WORD - i * GAP, big = i === 4 ? 2.2 : 1; zoom += 0.018 * big * punch(d, 11); roll += (i % 2 ? 0.009 : -0.009) * big * punch(d, 8) })
+    this.cam(zoom, lerp(this.homeHorizon, this.horizon, smooth(0, LAST, s)), t < 0 ? 0 : 0.16 * Math.sin(f * 1.9) * (1 - smooth(1.2, 2.2, f)), roll)
+    // Im Dunkeln leuchten nur die Karte und der Gegner, danach Lava, Lettern und Karten
+    this.face = t < 0 ? smooth(0.05, 0.5, s) : lerp(1, 0.8, smooth(0, 0.5, f)); this.light = t < 0 ? lerp(1, 0.42, smooth(0.12, 0.55, s)) : 1; this.dark = t < 0 ? 1 : 0.38
+    const late = smooth(WORD - 0.35, WORD + 0.2, s), o = this.orbit; o.v = lerp(lerp(0.62, 0.62, wide), lerp(0.5, 0.52, wide), late); o.u = lerp(lerp(0.42, 0.34, wide), lerp(0.36, 0.3, wide), late); o.h = lerp(lerp(0.24, 0.24, wide), lerp(0.135, 0.12, wide), late); o.y = lerp(3.4, 0.35, late)
 
-  // ---------- 2 Einschlag ----------
-  private async strike() {
-    const { fx, k, take } = this, { clock, world, stage } = fx, post = stage.post, card = take.card, at = HIT.clone()
-    this.play('scopaHit')
-    card.set(this.flat()); card.bend(0); card.u.uRim.value.copy(this.accent).multiplyScalar(0.3)
-    world.jolt(at, 1); world.veins(at, 0.8, 3, this.accent); world.mood(0.7, 0.25)
-    stage.rig.shake(0.95); post.glow(0.4)
-    void post.flash(this.lava ? 0xff5a20 : 0xffa040, 0.05, 0.25); this.punch(1.4, 0.4); void post.shock(at, 0.75, 0.8, 1.5); void post.aberration(0.7, 0.5); void post.dim(0, 0.3)
-    k.cracks.mesh.visible = true; k.cracks.mesh.position.x = at.x; k.cracks.mesh.position.z = at.z; k.cracks.u.uGlow.value = 1.1
-    this.go(clock.wait(0.25).then(() => clock.tween(0.5, (t) => { k.cracks.u.uGlow.value = lerp(1.1, 0.32, t) })))
-    this.go(clock.tween(0.5, (t) => { k.cracks.u.uOpen.value = 0.12 + 0.88 * t }, outCubic))
-    void fx.light(V(at.x + 0.5, 3.6, at.z + 3.6), this.lava ? 0xff5a20 : 0xffb040, 18, 0.7, 14)
-    this.go(ring(fx, V(at.x, 0.02, at.z), this.accent, { size: 5.5, dur: 0.6, width: 0.1, intensity: 0.8 }))
-    // Funken an den vier Kanten, die Karte selbst bleibt frei
-    for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) this.go(burst(fx, { at: V(at.x + x * 0.78, 0.08, at.z + 0.25 + z * 1.18), kind: 'spark', count: 40, color: [this.accent, this.pale], intensity: 0.55, speed: [3.5, 10.5], dir: V(x, 0.45, z), spread: 0.62, gravity: 9, drag: 1.1, size: [0.08, 0.2], life: [0.4, 1.1], floor: 0.01, area: V(z ? 0.6 : 0.03, 0.02, x ? 1 : 0.03) }))
-    this.go(burst(fx, { at: at.clone().setY(0.06), kind: 'smoke', count: 26, color: [new THREE.Color(0.32, 0.25, 0.18)], speed: [1.5, 4], dir: V(0, 0.15, 0), spread: 1, drag: 2.4, size: [0.7, 1.5], life: [0.5, 1.0], area: V(0.4, 0, 0.5) }))
-    if (this.info.nth >= 2) this.flames()
-    // Hit-Stop: Ein Wimpernschlag Stillstand, dann bricht alles los
-    clock.scale = 0.03
-    await clock.wait(STOP, { real: true })
-    void clock.slowTo(1, RAMP)
-  }
-  /** Feuerring ab der zweiten Scopa */
-  private flames() {
-    const { fx, k } = this, m = k.fire.mesh, big = this.info.nth >= 3
-    m.visible = true; m.position.set(HIT.x, 0, HIT.z)
-    this.go(fx.clock.tween(big ? 1.5 : 1.2, (t) => { const r = lerp(0.7, big ? 4.6 : 3.9, outCubic(t)); m.scale.set(r, (big ? 2.1 : 1.5) * smooth(0, 0.12, t) * (1 - 0.6 * t), r); k.fire.u.uAmt.value = smooth(0, 0.06, t) * (1 - smooth(0.6, 1, t)) }).then(() => { m.visible = false }))
-  }
+    this.liftHero(s); this.tones.set(this.hero, smooth(0, 0.3, s))
+    // Tischkarten zittern im Dunkeln, dann reißt es sie hoch
+    this.fliers.forEach((l, i) => { if (t < STOP) this.shiver(l, i, s); else this.whirl(l, i, f, s); this.tones.set(l.c, t < 0 ? 0 : t < STOP ? 0.45 : 0.92) })
+    this.throwHands(s)
 
-  // ---------- 3 Der Besen fegt ----------
-  private async sweep() {
-    const { fx, k, take, wide } = this, { clock, stage } = fx, { broom, funnel, threads, tails } = k, n = take.taken.length, hero = take.card
-    this.play('scopaWind', { gain: 0.9 })
-    broom.group.visible = funnel.mesh.visible = threads.mesh.visible = tails.mesh.visible = true
-    threads.u.uMode.value = 1; threads.u.uW.value = 0.03; threads.u.uR.value.set(lerp(1.25, 1.7, wide), lerp(1.9, 2.7, wide)); threads.u.uH.value = 6
-    const from = this.order.map((c) => c.pose), q = new THREE.Quaternion(), nrm = V(), top = V(), dir = V()
-    const begin = stage.rig.shot, R = lerp(1.35, 2.0, wide)
-    this.go(burst(fx, { at: V(0, 0.4, 0), kind: 'chip', count: 90, color: [new THREE.Color('#e0a640'), new THREE.Color('#b97a26'), new THREE.Color('#f3cf7a')], speed: [1.5, 5], dir: V(0, 1, 0), spread: 0.6, drag: 0.8, size: [0.08, 0.2], life: [0.6, 1.2], swirl: 4.5, area: V(1.3, 0.3, 1.3), stagger: 0.35 }))
-    this.go(burst(fx, { at: V(0, 0.4, 0), kind: 'ember', count: 130, color: [this.accent, this.pale], speed: [2, 6], dir: V(0, 1, 0), spread: 0.35, drag: 0.5, size: [0.05, 0.12], life: [0.6, 1.3], swirl: 5, area: V(1.5, 0.3, 1.5), stagger: 0.5 }))
-    await clock.tween(SWEEP, (t) => {
-      const s = t * SWEEP, off = smooth(0.6, SWEEP, s), launch = clamp((s - 0.62) / (SWEEP - 0.62)) ** 2.2
-      // Besen fährt aus dem Riss, dreht sich wie ein Kreisel und schießt dann zum Fenster hinaus
-      const b = broom.group
-      b.position.set(Math.sin(s * 9) * 0.12, lerp(-5.2, 0, outBack(clamp((s - 0.01) / 0.24))) + launch * 5.5, -0.1 - launch * 18)
-      b.rotation.set(Math.cos(s * 11) * 0.1 - 1.25 * smooth(0, 0.5, launch), 0, Math.sin(s * 11) * 0.1)
-      broom.spin(s * 15 + s * s * 9); broom.u.uFlare.value = smooth(0.12, 0.36, s) * (1 - smooth(0, 0.35, launch)); broom.u.uLag.value = 1.1 * smooth(0.05, 0.4, s) * (1 - launch); broom.u.uHot.value = 0.35 + 0.6 * launch + 0.6 * (1 - smooth(0, 0.3, s))
-      const wind = smooth(0.05, 0.25, s) * (1 - off)
-      funnel.u.uAmt.value = wind * 0.2; threads.u.uAmt.value = wind * 0.75
-      // Genommene Karten: hochgeschleudert, dann in einer Schraube um den Besen
-      take.taken.forEach((c, i) => {
-        const a = from[i]!, lag = i * 0.035, u = Math.max(0, s - lag), grab = outCubic(clamp(u / 0.3)), ang0 = Math.atan2(a.pos.z, a.pos.x + 0.001) + i * (TAU / Math.max(2, n)) * grab, ang = ang0 + 2.2 * u + 8.2 * u * u
-        const rad = lerp(Math.hypot(a.pos.x, a.pos.z), R * (0.94 + 0.12 * Math.sin(i * 2.4)), grab), y = lerp(a.pos.y, 0.9 + (3.9 * u / SWEEP) * lerp(0.62, 1.05, n < 2 ? 0.7 : i / (n - 1)), grab) + 0.9 * Math.sin(Math.PI * clamp(u / 0.34))
-        c.root.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad)
-        nrm.set(Math.cos(ang), 0.25 + 0.3 * Math.sin(u * 13 + i), Math.sin(ang)); dir.set(-Math.sin(ang), 0, Math.cos(ang)); top.set(0, 1, 0).addScaledVector(dir, 0.75)
-        orient(nrm, top, q); turned(q, Math.sin(u * 9 + i * 2) * 0.35, 0.3 * Math.sin(u * 17 + i), 0.5 * Math.sin(u * 14 + i * 1.7))
-        c.root.quaternion.copy(a.quat).slerp(q, smooth(0, 0.85, grab)); c.root.scale.setScalar(lerp(a.scale, 1.02, grab))
-        c.bend(0.75 * Math.sin(u * 15 + i) * grab, i % 2 ? 'diag' : 'long'); c.u.uTwist.value = 0.55 * Math.sin(u * 12 + i * 2) * grab
-        c.u.uRim.value.copy(this.accent).multiplyScalar(0.25); tails.power[i] = 0.3 * grab
-      })
-      // Gespielte Karte tanzt auf der Spitze des Besens
-      const h = from[n]!, lift = outCubic(clamp((s - 0.03) / 0.3)), y = Math.max(lerp(h.pos.y, 5.35, lift) + 0.1 * Math.sin(s * 20), launch > 0 ? 0 : b.position.y + 4.98 + 0.6 * smooth(0.1, 0.3, s))
-      hero.root.position.set(lerp(h.pos.x, 0, lift), y, lerp(h.pos.z, 0.15, lift) + off * 1.4)
-      facing(hero.root.position, stage.rig.camera.position, q); turned(q, 0, -0.25, (1 - smooth(0.05, 0.5, s)) * TAU)
-      hero.root.quaternion.copy(h.quat).slerp(q, smooth(0, 0.8, lift)); hero.root.scale.setScalar(lerp(h.scale, 1.25, lift)); hero.bend(-0.3 * Math.sin(Math.PI * lift)); hero.u.uRim.value.copy(this.accent).multiplyScalar(0.6); tails.power[n] = 0
-      // Kamera kreist mit und reißt dann hoch zum Fenster
-      const az = lerp(-0.26, 0.55, inOutSine(clamp(s / 0.52))) - 0.5 * smooth(0.42, 0.78, s), dist = lerp(lerp(8.9, 7.6, wide), lerp(10.4, 8.3, wide), smooth(0, 0.4, s)), up = smooth(0, 0.34, s)
-      const orbit: Shot = { pos: V(Math.sin(az) * dist, lerp(3.1, 3.4, up), Math.cos(az) * dist), look: V(0, lerp(1.0, 2.75, up), 0), fov: 54, roll: lerp(0.03, -0.1, smooth(0, 0.5, s)) }
-      this.cam(mixShot(mixShot(begin, orbit, smooth(0, 0.12, s)), this.far, inOutSine(clamp((s - 0.56) / (SWEEP - 0.56)))))
-    })
-    broom.group.visible = funnel.mesh.visible = threads.mesh.visible = false
+    k.wisp.u.uAmt.value = smooth(0.35, 0.6, s) * (1 - smooth(HIT, HIT + 0.3, s)); k.wisp.u.uRise.value = 1.15 * smooth(0.3, HIT + 0.2, s)
+    // Zackenstern hinter der Karte, beim letzten Buchstaben noch einmal hinter dem ganzen Wort
+    if (s < LAST) k.star.frame(t, lerp(2.15, 2.6, wide), STOP); else { k.star.group.position.copy(k.title.letters[2]!.home); const e = k.title.letters[4]!, half = e.home.x + e.half[0]; k.star.behind(s - LAST, half * lerp(1.12, 1.28, wide), e.half[1] * lerp(2.1, 2.2, wide)) }
+    const c = k.crack.u; c.uOpen.value = t < 0 ? 0 : t < STOP ? 1.7 : lerp(1.7, 5.6, outQuart(clamp(f / 0.5))); c.uGlow.value = 1 - 0.55 * smooth(0.9, 2.6, f)
+    k.title.letters.forEach((l, i) => { const d = s - WORD - i * GAP, u = k.small[i]!.u; this.slam(l, i, s, WORD + i * GAP); if (d >= 0) { u.uOpen.value = 2 * outQuart(clamp(d / 0.3)); u.uGlow.value = 1 - 0.6 * smooth(0.2, 1.4, d) } })
+    if (this.info.nth > 1) this.slam(k.title.badge(this.info.nth), 5, s, LAST + 0.32)
   }
-
-  // ---------- 4 Ausbruch und Schriftzug ----------
-  private async word3d() {
-    const { fx, k } = this, { clock, world, stage } = fx, post = stage.post, { title, tails } = k, F = this.word
-    this.play('eruption'); world.erupt(1); world.mood(0.55, 0.3); post.glow(0.32)
-    stage.rig.shake(0.7); void post.flash(0xff6a1f, 0.12, 0.35); this.punch(1.4, 0.5); void post.shock(V(0, 6, -40), 0.5, 0.8, 1.4)
-    void fx.light(V(0, 3.5, -7), 0xff5a18, 26, 3.4, 26); void fx.light(V(1.5, 5.2, 13.5), 0xffd9a8, 60, 3.8, 22)
-    // Glut treibt aus dem Fenster in den Raum
-    this.go(burst(fx, { at: V(0, 5.5, -13), kind: 'ember', count: 150, color: [hot('#ff6a1f', 2.4), hot('#ffb53a', 2), hot('#ff3a10', 2.6)], speed: [6, 17], dir: V(0, 0.12, 1), spread: 0.4, drag: 0.6, gravity: 0.6, size: [0.06, 0.15], life: [0.9, 2.2], area: V(3, 1.5, 0.5), stagger: 0.8 }))
-    title.group.position.copy(F.center); title.group.quaternion.copy(F.quat)
-    const fit = title.arrange(Math.min(F.halfW * 2 * lerp(0.9, 0.84, this.wide), F.halfH * lerp(0.98, 2.9, this.wide)), 1 - this.wide), base = F.up.clone().multiplyScalar(F.halfH * lerp(-0.1, -0.06, this.wide)); title.group.position.add(base)
-    // Karten sammeln sich als Fächer unter dem Wort
-    tails.power.fill(0.35); tails.power[this.order.length - 1] = 0
-    this.go(clock.wait(0.35).then(() => clock.tween(0.3, (t) => { tails.power.fill(0.35 * (1 - t)) })).then(() => { tails.mesh.visible = false }))
-    const spots = this.fanPoses()
-    this.order.forEach((c, i) => { c.u.uTwist.value = 0; void c.fly(spots[i]!, { dur: 0.4 + 0.03 * i, ease: outCubic, bend: 0.6 }) })
-    let golden = false
-    const held = clock.onTick((_, t) => { for (const c of this.order) if (!golden || c !== this.seven) c.u.uRim.value.copy(this.accent).multiplyScalar(c === this.front ? 0.3 + 0.1 * Math.sin(t * 5) : 0.1) })
-    // Kamera schiebt sich langsam heran
-    void stage.rig.move(this.near, 2.1, outQuad, { real: false })
-    const live = clock.onTick((_, t) => title.letters.forEach((l, i) => { 
-      // Spiegelungen wandern, die Lettern beben mit dem Berg
-      l.m.envMapRotation.set(0.05 * Math.sin(t * 1.3), 0.5 * Math.sin(t * 0.9 + i * 0.12), 0)
-      if (l.u.uHeat.value < 0.9 && this.landed.has(l)) { const a = 0.006 + 0.012 * l.u.uHeat.value; l.mesh.rotation.set(Math.sin(t * 2.1 + i) * 0.03, Math.sin(t * 1.7 + i * 0.7) * 0.07, Math.sin(t * 37 + i * 2.3) * a); l.mesh.position.x = l.home.x + Math.sin(t * 41 + i * 1.9) * a * fit.k; l.mesh.position.y = l.home.y + Math.sin(t * 47 + i * 2.7) * a * fit.k }
-    }))
-    // Buchstabe für Buchstabe
-    const GAP = 0.105
-    await Promise.all(title.letters.map((l, i) => clock.wait(0.02 + i * GAP + (i === 5 ? 0.05 : 0)).then(() => this.slam(l, i, fit.k))))
-    this.play('cheer')
-    if (this.info.nth >= 2) void this.shout(title.extra[this.info.nth === 2 ? 'DOPPIA!' : 'TRIPLA!'], fit.k)
-    // Lichtstreif läuft durch das Wort
-    void clock.wait(0.12).then(() => clock.tween(0.55, (t) => { for (const l of title.letters) l.u.uShine.value = lerp(-2.6, 2.8, t) }, inOutSine)).then(() => { for (const l of title.letters) l.u.uShine.value = -9 })
-    if (this.seven) {
-      // Obendrauf das Settebello: sieben Münzen lösen sich, stürzen zurück, alles Gold glüht noch einmal auf
-      await clock.wait(0.12)
-      golden = true; post.glow(0.24)
-      this.go(goldenSeven(fx, this.seven, { short: true }))
-      await clock.wait(0.94)
-      stage.rig.shake(0.7); this.punch(1.12, 0.4); void post.shock(this.seven.root.position, 0.5, 0.7, 1.4); world.erupt(1); world.jolt(V(0, 0, 1), 0.9)
-      for (const l of title.letters) this.go(clock.tween(0.8, (t) => { l.u.uHeat.value = lerp(0.45, 0.08, outQuad(t)); const w = Math.exp(-t * 5) * Math.sin(t * 24); l.mesh.scale.copy(l.scale).multiplyScalar(1 + 0.07 * w); l.mesh.position.z = 0.3 * fit.k * w }))
-      await clock.wait(0.7)
-      golden = false; post.glow(0.32)
-    } else await clock.wait(1.0)
-    live(); held()
+  /** Gespielte Karte: steigt, schwebt, holt aus, schlägt ein */
+  private liftHero(s: number) {
+    const c = this.hero, r = c.root, from = (this.heroFrom ??= c.pose), h = this.hover, e = inOutSine(clamp(s / 0.9)), back = smooth(0.84, 1.04, s), fall = clamp((s - 1.05) / (HIT - 1.05)) ** 2.6, own = this.take.player === 1
+    if (s >= HIT) { const b = ringing(s - HIT - STOP, 22, 6); r.position.copy(this.flat.pos); r.position.y += 0.05 * Math.abs(b); r.quaternion.copy(this.flat.quat); turned(r.quaternion, 0.03 * b, 0.05 * b); r.scale.setScalar(this.flat.scale); c.bend(0.12 * b)
+      // Mit dem ersten Buchstaben löst sie sich vom Tisch und schwebt über dem Schriftzug
+      const g = outCubic(clamp((s - WORD) / 0.5)), o = this.float; if (g > 0) { r.position.lerp(o.pos, g); r.position.y += 0.05 * Math.sin(s * 2.2) * g; r.quaternion.slerp(q.copy(o.quat), g); turned(r.quaternion, 0.03 * Math.sin(s * 1.7) * g, 0, 0.1 * Math.sin(s * 1.3) * g); r.scale.setScalar(lerp(this.flat.scale, o.scale, g)) }
+      return }
+    r.position.lerpVectors(from.pos, h.pos, e); r.position.y += Math.sin(Math.PI * e) * (own ? 1.1 : 0.5) + 0.05 * Math.sin(s * 3.1) * e
+    r.position.addScaledVector(this.view.out, 0.55 * back); const shiver = 0.012 * smooth(0.55, 1, s) * (1 - fall); r.position.x += Math.sin(s * 71) * shiver; r.position.y += Math.sin(s * 83 + 1) * shiver
+    r.position.lerp(this.flat.pos, fall)
+    r.quaternion.copy(from.quat).slerp(h.quat, smooth(0, 0.8, e)); turned(r.quaternion, 0.05 * Math.sin(s * 2.2) * e, -0.55 * back * (1 - fall), own ? 0 : 0.1 * Math.sin(Math.PI * e)); r.quaternion.slerp(this.flat.quat, fall)
+    r.scale.setScalar(lerp(lerp(from.scale, h.scale, e), this.flat.scale, fall)); c.bend(0.22 * Math.sin(Math.PI * e) - 0.4 * back * (1 - fall))
   }
-  /** Ein Buchstabe schießt an der Kamera vorbei und schlägt in seine Stelle ein */
-  private async slam(l: Letter, i: number, k: number) {
-    const { fx } = this, { clock, stage } = fx, last = i === 5, m = l.mesh, from = l.home.clone().add(V(l.home.x * lerp(0.4, 0.1, this.wide), lerp(1.2, 0.7, this.wide) * (i % 2 ? 1 : -0.6), lerp(5.8, 4.8, this.wide))), tilt = [rnd(-1, 1) * 0.9, rnd(-1, 1) * 0.9, (i % 2 ? 1 : -1) * 0.8]
-    m.visible = true; l.u.uHeat.value = 0.25
-    await clock.tween(0.15, (t) => { m.position.lerpVectors(from, l.home, t); m.rotation.set(tilt[0]! * (1 - t), tilt[1]! * (1 - t), tilt[2]! * (1 - t)); m.scale.copy(l.scale).multiplyScalar(1 + 0.25 * (1 - t)) }, inQuad)
-    m.position.copy(l.home); m.rotation.set(0, 0, 0); l.u.uHeat.value = 1; this.landed.add(l)
-    this.play('stamp', { gain: last ? 1 : 0.55, rate: last ? 0.8 : 0.95 + i * 0.05, pan: clamp(l.home.x / 4, -0.6, 0.6) })
-    const at = m.getWorldPosition(V()), F = this.word
-    stage.rig.shake(last ? 0.6 : 0.26)
-    this.go(burst(fx, { at: at.clone().addScaledVector(F.out, -0.1), kind: 'spark', count: last ? 70 : 26, color: [this.accent, this.pale], speed: [2.5, last ? 9 : 6], dir: F.out, spread: 0.97, gravity: 5, drag: 1.5, size: [0.06, 0.15], life: [0.3, 0.8] }))
-    if (last) {
-      void stage.post.shock(at, 0.45, 0.6, 1.2); void stage.post.flash(this.lava ? 0xff5a20 : 0xffa850, 0.05, 0.25); this.punch(1.3, 0.35); fx.world.jolt(V(0, 0, 0), 0.8)
-      clock.scale = 0.05; void clock.wait(0.07, { real: true }).then(() => clock.slowTo(1, 0.1))
+  private heroFrom: Pose | null = null
+  private shiver(l: Flier, i: number, s: number) {
+    const a = smooth(0.45, 1.05, s) * (i < this.take.taken.length ? 1 : 0), r = l.c.root, w = s * 52 + l.sway; if (!a) return
+    r.position.set(l.from.pos.x + 0.014 * a * Math.sin(w * 1.3), l.from.pos.y + 0.035 * a * (1 + Math.sin(w * 2.1)), l.from.pos.z + 0.014 * a * Math.cos(w * 1.7)); r.quaternion.copy(l.from.quat); turned(r.quaternion, 0.016 * a * Math.sin(w), 0.03 * a * Math.sin(w * 1.9), 0.03 * a * Math.cos(w * 1.5))
+  }
+  /** Ort im Kreis um Karte und Schriftzug: oben fern hinter der Karte und hoch genug über Tisch und Stapeln, unten nah an der Kamera */
+  private ring(a: number, spread: number, out = V()) {
+    const o = this.orbit, low = Math.max(0, -Math.sin(a))
+    return this.view.over(0.5 + Math.cos(a) * o.u * spread, o.v - Math.sin(a) * o.h * spread, 1.05 - 0.7 * low + o.y * low ** 1.4, out)
+  }
+  private whirl(l: Flier, i: number, f: number, s: number) {
+    const r = l.c.root, u = Math.max(0, f - l.lag), up = outCubic(clamp(u / 0.55)), a = l.slot + 1.5 * smooth(0.05, 1, u) + 0.62 * u; let bump = 0
+    for (let n = 0; n < 5; n++) bump += punch(s - WORD - n * GAP, 9)
+    this.ring(a, 1 + 0.04 * bump, r.position); r.position.y += 0.18 * Math.sin(u * 2.3 + l.sway) + 0.12 * bump
+    r.position.lerpVectors(l.from.pos, r.position.clone(), up); r.position.addScaledVector(this.view.out, 2.6 * Math.sin(Math.PI * clamp(u / 0.6)) * (0.7 + 0.3 * Math.sin(i * 2.4)))
+    // Eine Karte zieht dicht an der Linse vorbei
+    if (i === 0) { const p = clamp((u - 0.12) / 0.95); if (p > 0 && p < 1) { const w = Math.sin(Math.PI * p) ** 1.5; r.position.lerp(this.view.near(lerp(-0.35, 1.3, p), lerp(0.92, 0.66, p), 4.4), w) } }
+    r.quaternion.copy(l.from.quat).slerp(turned(q.copy(this.view.card), l.lean + 0.25 * Math.sin(u * 0.9 + l.sway) - 0.5 * Math.cos(a), 0.5 * Math.sin(u * 1.5 + l.sway * 2), (l.under ? Math.PI : 0) + 0.55 * Math.sin(u * 1.9 + l.sway) + l.turns * TAU * outCubic(clamp(u / 2.6))), smooth(0, 0.7, up))
+    r.scale.setScalar(lerp(l.from.scale, lerp(0.82, 0.95, this.wide), up)); l.c.bend(0.3 * Math.sin(u * 5 + i) * (1 - 0.6 * smooth(0.5, 1.5, u)) * up, i % 2 ? 'diag' : 'long')
+  }
+  /** Handkarten hüpfen mit, die eigenen fallen nach vorn aus dem Bild und geben die Bühne frei */
+  private throwHands(s: number, back = 0) {
+    const t = s - HIT - STOP
+    for (const { c, mine, k } of this.hands) {
+      const m = c.mesh, hop = Math.max(0, Math.sin(Math.PI * clamp(t / 0.5))), away = (0.35 * smooth(0.25, 0.9, s) + 0.65 * smooth(0.05, 0.42, t)) * (1 - back)
+      if (mine) { m.position.set(k * 0.5 * hop, 0.9 * hop * (1 - back), 3.4 * away); m.rotation.set(-0.5 * hop, 0, k * 0.9 * hop) } else { m.position.set(k * 0.12 * hop, 0.7 * hop, 0); m.rotation.set(0.35 * hop, 0, k * 0.4 * hop) }
     }
-    // Nachschwingen und Abkühlen
-    this.go(clock.tween(0.42, (t) => { const w = Math.exp(-t * 5) * Math.sin(t * 26); m.scale.set(l.scale.x * (1 + 0.10 * w), l.scale.y * (1 + 0.10 * w), l.scale.z * (1 - 0.35 * w)); m.position.z = -0.35 * k * w }))
-    this.go(clock.tween(0.85, (t) => { l.u.uHeat.value = lerp(1, 0.08, outQuad(t)) }))
   }
-  private async shout(l: Letter, k: number) {
-    const m = l.mesh, { clock } = this.fx
-    await clock.wait(0.1)
-    m.visible = true; l.u.uHeat.value = 0.5; m.position.copy(l.home); m.rotation.set(0, 0, 0.05)
-    this.play('stamp', { gain: 0.7, rate: 1.25 }); this.fx.stage.rig.shake(0.3)
-    this.go(clock.tween(0.3, (t) => { m.scale.copy(l.scale).multiplyScalar(t); m.position.z = l.home.z + (1 - t) * 0.8 * k }, outBack))
-    this.go(clock.tween(0.8, (t) => { l.u.uHeat.value = 0.5 * (1 - t) }))
-  }
-  /** Fächer unter dem Wort, gespielte Karte vorn in der Mitte */
-  private fanPoses(): Pose[] {
-    const F = this.fan, n = this.take.taken.length, s = lerp(0.9, 1.05, this.wide), y = lerp(-0.62, -0.57, this.wide), eye = this.near.pos
-    const pair = n === 1 ? -0.36 * s : 0, pivot = F.at(0, y).addScaledVector(F.up, -2.6 * s).addScaledVector(F.right, pair), spread = Math.min(0.33, (1.2 * Math.asin(clamp((F.halfW - 0.5 * s) / (2.75 * s), 0, 0.75))) / Math.ceil(n / 2))
-    let i = -1
-    return this.order.map((c) => {
-      if (c !== this.front) i++
-      else { const p = F.at(0, y - 0.02, 0.5).addScaledVector(F.right, pair); return { pos: p, quat: turned(facing(p, eye), 0.04, 0.05), scale: s * 1.12 } }
-      const side = i % 2 ? 1 : -1, a = n === 1 ? 0.3 : side * (Math.floor(i / 2) + 1) * spread
-      const p = pivot.clone().addScaledVector(F.up, Math.cos(a) * 2.75 * s).addScaledVector(F.right, Math.sin(a) * 2.75 * s).addScaledVector(F.out, -0.06 * (i + 1))
-      return { pos: p, quat: turned(facing(p, eye), -a), scale: s }
-    })
+  /** Buchstabe schießt von der Kamera her auf seinen Platz und schwingt nach */
+  private slam(l: Letter, i: number, s: number, at: number) {
+    const d = s - at, r = l.root, { view } = this; r.visible = d > -FLY; if (!r.visible) return
+    const e = clamp(1 + d / FLY) ** 2.2, side = [-1, 1, -1, 1, 1, 1][i]!
+    r.position.copy(l.home); r.quaternion.copy(view.sheet); r.scale.copy(l.scale)
+    if (d < 0) { r.position.lerp(view.near([-0.1, 0.3, 0.5, 0.75, 1.15, 0.95][i]!, [1.1, 1.35, 1.4, 1.35, 1.1, 0.9][i]!, 3.6), 1 - e); turned(r.quaternion, 0.9 * side * (1 - e), -0.8 * (1 - e), 0.5 * side * (1 - e)); return }
+    // Jeder weitere Schlag lässt die schon stehenden Lettern hüpfen
+    const w = ringing(d, 30, 9); let hop = 0; for (let n = i + 1; n < 5; n++) hop += Math.max(0, ringing(s - WORD - n * GAP, 14, 9)) * (n === 4 ? 0.3 : 0.12)
+    r.position.addScaledVector(view.out, -0.22 * w + hop); r.scale.multiplyScalar(1 + 0.12 * w); turned(r.quaternion, 0.05 * side * ringing(d, 21, 7) + 0.05 * hop * side)
   }
 
-  // ---------- 5 Weggefegt, heim in den Stapel ----------
-  private async homeward() {
-    const { fx, k, take } = this, { clock, world, stage } = fx, { title, tails } = k, n = take.taken.length, F = this.word
-    // Der Wind nimmt das Wort von links nach rechts mit
-    this.play('whoosh', { gain: 1, rate: 0.75 })
-    const all = [...title.letters, ...Object.values(title.extra).filter((l) => l.mesh.visible)]
-    all.forEach((l) => {
-      const d = 0.05 + 0.24 * clamp(l.home.x / (F.halfW * 1.7) + 0.5), p0 = l.mesh.position.clone(), r = rnd(-0.6, 0.6)
-      this.go(clock.wait(d).then(() => {
-        const at = l.mesh.getWorldPosition(V())
-        this.go(burst(fx, { at, kind: 'ember', count: 34, color: [this.accent, this.pale], speed: [2, 6], dir: F.right.clone().addScaledVector(F.up, 0.35), spread: 0.45, drag: 0.8, size: [0.05, 0.13], life: [0.4, 1.0], area: V(0.35, 0.45, 0.1), stagger: 0.2 }))
-        return clock.tween(0.4, (t) => { const e = inCubic(t); l.u.uDis.value = smooth(0, 0.9, t); l.mesh.position.set(p0.x + e * 2.2, p0.y + e * 0.7, p0.z + e * 0.4); l.mesh.rotation.set(r * e, 0.8 * e, -0.35 * e) })
-      }).then(() => { l.mesh.visible = false }))
-    })
-    await clock.wait(0.12)
-    world.mood(1, 1.1); this.go(clock.tween(0.8, (t) => { stage.post.glow(lerp(0.32, 0.55, t)) }))
-    const trip = stage.rig.home(1.05, 'spiel', inOutCubic)
-    this.go(clock.wait(0.55).then(() => clock.tween(0.5, (t) => this.duck(1 - t), outCubic)))
-    // Genommene Karten schießen als Schweif in den Stapel
-    tails.mesh.visible = true; tails.reset(); tails.mesh.visible = true
-    const jobs = take.taken.map(async (c, i) => {
-      await clock.wait(0.05 + i * Math.min(0.07, 0.35 / n))
-      const a = c.pose, to = take.toPile[i]!, mid1 = a.pos.clone().add(V(-0.6 + 0.3 * i, 1.6, 0.4)), mid2 = to.pos.clone().add(V(0, 3.4, 0)), curve = new THREE.CubicBezierCurve3(a.pos, mid1, mid2, to.pos), q = new THREE.Quaternion()
-      this.play('cardFlick', { gain: 0.5, rate: 1 + i * 0.05 })
-      await clock.tween(0.52, (t) => {
-        const e = t * t * (2.2 - 1.2 * t); curve.getPoint(clamp(e), c.root.position); q.copy(a.quat).slerp(to.quat, smooth(0.1, 0.95, e)); turned(q, TAU * smooth(0, 1, e)); c.root.quaternion.copy(q); c.root.scale.setScalar(lerp(a.scale, to.scale, e)); c.bend(-0.6 * Math.sin(Math.PI * t))
-        tails.power[i] = 0.9 * smooth(0, 0.15, t)
+  // ---------- Settebello als Herzstück ----------
+  private async golden() {
+    const { fx, view } = this, seven = [...this.take.taken, this.take.card].find((c) => c.id === SETTEBELLO)!, a = seven.pose, pos = view.over(0.5, lerp(0.5, 0.47, this.wide), 2.4), to: Pose = { pos, quat: view.card.clone(), scale: view.fit(pos, 0.34, 0.24) }
+    // Der Wirbel dreht sich derweil weiter
+    const more = 9, storm = Symbol('Wirbel')
+    void fx.clock.tween(more, (t) => { const s = READ + t * more; this.fliers.forEach((l, i) => { if (l.c !== seven) this.whirl(l, i, s - HIT - STOP, s) }); if (this.hero !== seven) this.liftHero(s) }, undefined, { real: true, owner: storm })
+    await fx.clock.tween(0.28, (t) => { seven.root.position.lerpVectors(a.pos, to.pos, t); seven.root.quaternion.slerpQuaternions(a.quat, to.quat, t); seven.root.scale.setScalar(lerp(a.scale, to.scale, t)); seven.bend(0) }, outBack, { real: true })
+    try { await goldenSeven(fx, seven, { short: true }) } finally { fx.clock.cancel(storm) }
+  }
+
+  // ---------- Nachhall ----------
+  private homeCues(): Cue[] {
+    const { fx, k, take, view } = this, { world, stage } = fx, letters = [...k.title.letters, ...(this.info.nth > 1 ? [k.title.badge(this.info.nth)] : [])], n = this.fliers.length, end = take.toPile.at(-1)!
+    return [
+      { at: 0, go: () => { this.play('whoosh', { gain: 0.9, rate: 0.7 }); k.debris.emit({ at: view.over(0.5, 0.45, 3), kind: 'ash', count: 30, area: V(lerp(2.2, 5, this.wide), 1.4, 2), push: V(0.1, -0.55, 0), spread: V(0.25, 0.3, 0.2), size: [0.03, 0.075], life: [1.6, 3], delay: 1.1 }) } },
+      { at: 0.3, go: () => world.mood(0.62, 0.06) }, { at: 0.38, go: () => world.mood(0.35, 0.06) }, { at: 0.5, go: () => world.mood(0.8, 0.07) }, { at: 0.59, go: () => world.mood(0.62, 0.05) }, { at: 0.68, go: () => world.mood(1, 0.5) },
+      ...letters.map((l, i) => ({ at: this.sink(i) + 0.16, go: () => { this.play('stamp', { gain: 0.35, rate: 0.55 + 0.04 * i }); stage.rig.shake(0.16); const g = l.home.clone().addScaledVector(view.up, -l.half[1] * 0.4).setY(0.1); for (const s of [-1, 1]) k.debris.emit({ at: g.clone().add(V(s * l.half[0] * 0.7, 0, 0)), kind: 'puff', count: 2, area: V(0.2, 0, 0.3), push: V(s * 1.6, 0.4, 0.3), spread: V(0.5, 0.3, 0.9), drag: 4, size: [0.2, 0.36], life: [0.45, 0.7] }) } })),
+      ...this.fliers.map((_, i) => ({ at: this.leave(i, n) + 0.38, go: () => this.play('cardLand', { gain: 0.4, rate: 1.05 + i * 0.04 }) })),
+      { at: HOME - 0.2, go: () => { this.play('stamp', { gain: 0.8 }); world.jolt(end.pos, 0.42); stage.rig.shake(0.3); for (const s of [-1, 1]) k.debris.emit({ at: end.pos.clone().add(V(s * 0.45, 0.05, 0.1)), kind: 'puff', count: 2, push: V(s * 1.8, 0.3, 0.2), spread: V(0.4, 0.2, 0.8), drag: 5, size: [0.12, 0.22], life: [0.35, 0.5] }); if (take.player === 0) world.guest.react('aerger', 1.3) } },
+    ]
+  }
+  /** Von der Mitte nach außen, sonst bliebe kurz „OPA" stehen */
+  private sink(i: number) { return 0.1 + (i === 5 ? 0.02 : Math.abs(i - 2) * 0.09) }
+  private leave(i: number, n: number) { return 0.02 + (0.42 * i) / Math.max(1, n - 1) }
+  private homeward() {
+    const { k, view, take } = this, start = this.fliers.map((l) => l.c.pose), hero = this.hero, h0 = hero.pose, end = take.toPile.at(-1)!, n = this.fliers.length, letters = [...k.title.letters, ...(this.info.nth > 1 ? [k.title.badge(this.info.nth)] : [])], glow = k.crack.u.uGlow.value
+    const above = view.over(0.5, lerp(0.52, 0.5, this.wide), 2.2), p = V(), pull = this.at.clone().setY(1.6)
+    return (s: number) => {
+      const e = inOutCubic(clamp((s - 0.12) / (HOME - 0.2)))
+      this.cam(lerp(this.zoom, 1, e), lerp(this.horizon, this.homeHorizon, e), 0, 0); this.face = 0.8 * (1 - smooth(0.3, 1, s)); this.dark = lerp(0.38, 1, smooth(0.3, 1.1, s))
+      // Der Wirbel zieht sich zur Mitte zusammen und schießt in den Stapel
+      this.fliers.forEach((l, i) => {
+        const t = clamp((s - this.leave(i, n)) / 0.4), a = start[i]!, r = l.c.root, g = inCubic(t) * 0.45 + 0.55 * t * t
+        p.lerpVectors(a.pos, pull, Math.sin(Math.PI * clamp(t * 0.9)) * 0.55); r.position.lerpVectors(p, l.back.pos, g); r.position.y += 0.9 * Math.sin(Math.PI * t) * (1 - t)
+        turned(r.quaternion.copy(a.quat).slerp(l.back.quat, smooth(0.05, 0.92, t)), TAU * smooth(0, 1, t) * (i % 2 ? 1 : -1)); r.scale.setScalar(lerp(a.scale, l.back.scale, smooth(0.1, 1, t))); l.c.bend(-0.5 * Math.sin(Math.PI * t)); this.tones.set(l.c, 0.9 * (1 - smooth(0.6, 1, t)))
       })
-      c.set(to); c.bend(0); c.u.uRim.value.setRGB(0, 0, 0)
-      this.play('cardLand', { gain: 0.45, rate: 1.1 + i * 0.05 })
-      this.go(clock.tween(0.2, (t) => { tails.power[i] = 0.9 * (1 - t) }))
-    })
-    // Die Scopa-Karte zuletzt: steigt noch einmal, dreht sich und klatscht quer oben drauf
-    const card = take.card, a = card.pose, to = take.toPile[n]!, q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), above = to.pos.clone().add(V(this.lava ? 0.8 : -0.8, 3.6, 0.3))
-    await clock.tween(0.78, (t) => {
-      const e = inOutCubic(t); card.root.position.lerpVectors(a.pos, above, e); card.root.position.y += Math.sin(Math.PI * e) * 0.7
-      facing(card.root.position, stage.rig.camera.position, q2); q.copy(a.quat).slerp(q2, smooth(0, 0.3, e)); turned(q, 0, 0, TAU * smooth(0.2, 0.95, e)); card.root.quaternion.copy(q)
-      const s = lerp(a.scale, to.scale * 1.7, e); card.root.scale.setScalar(s); card.bend(0.3 * Math.sin(Math.PI * e))
-      keepIn(card.root.position, stage.rig.camera, 0.6 * s, 0.92 * s)
-    })
-    const b = card.pose
-    await clock.tween(0.17, (t) => { const e = inCubic(t); card.root.position.lerpVectors(b.pos, to.pos, e); card.root.quaternion.copy(b.quat).slerp(to.quat, smooth(0, 0.9, e)); card.root.scale.setScalar(lerp(b.scale, to.scale, e)); card.bend(-0.5 * (1 - e)); this.meter = 1 - t })
-    card.set(to); card.bend(0)
-    this.play('stamp'); world.jolt(to.pos, 0.55); stage.rig.shake(0.35)
-    this.go(ring(fx, to.pos.clone().setY(to.pos.y + 0.03), this.accent, { size: 1.7, dur: 0.5, width: 0.12, intensity: 0.9 }))
-    this.go(burst(fx, { at: to.pos.clone().setY(to.pos.y + 0.05), kind: 'spark', count: 34, color: [this.accent, this.pale], speed: [1.5, 4.5], spread: 0.9, gravity: 7, size: [0.05, 0.13], life: [0.25, 0.6], area: V(0.4, 0, 0.3) }))
-    const glow = card.u.uRim.value
-    this.go(clock.tween(0.5, (t) => { glow.copy(this.accent).multiplyScalar(1.1 * (1 - outExpo(t))) }))
-    // Der leere Marmor glimmt nach
-    world.veins(HIT, 0.5, 1.6, this.accent)
-    this.go(clock.tween(0.55, (t) => { k.cracks.u.uGlow.value = 0.32 * (1 - t) }, outQuad))
-    await Promise.all([...jobs, trip, clock.wait(0.45)])
+      // Die Scopa-Karte geht als letzte, dreht sich und klatscht quer obendrauf
+      const up = outCubic(clamp((s - 0.3) / 0.35)), go = clamp((s - 0.72) / (HOME - 0.92)), r = hero.root
+      r.position.lerpVectors(h0.pos, above, up); r.position.lerp(end.pos, go * go); r.position.y += 1.1 * Math.sin(Math.PI * go) * (1 - go)
+      r.quaternion.copy(h0.quat).slerp(view.card, up).slerp(end.quat, smooth(0.1, 0.95, go)); turned(r.quaternion, 0, 0, TAU * smooth(0.32, 0.98, s)); r.scale.setScalar(lerp(lerp(h0.scale, h0.scale * 1.05, up), end.scale, go)); hero.bend(-0.3 * Math.sin(Math.PI * go)); this.tones.set(hero, 1 - go)
+      // Der Marmor verschluckt die Lettern
+      letters.forEach((l, i) => { const t = s - this.sink(i), d = clamp(t / 0.34); l.root.position.copy(l.home); l.root.position.y += t < 0 ? 0 : 0.35 * Math.sin(Math.PI * clamp(t / 0.12)) - 3.4 * d * d; l.root.quaternion.copy(view.sheet); turned(l.root.quaternion, 0, 0.35 * d * d, 0.12 * d * (i % 2 ? 1 : -1)); l.root.visible = d < 1 })
+      const close = 1 - smooth(0.35, 1.15, s); k.crack.u.uWide.value = close; k.crack.u.uGlow.value = glow * close; for (const c of k.small) { c.u.uWide.value = close; c.u.uGlow.value = Math.min(c.u.uGlow.value, close) }
+      this.throwHands(9, outCubic(clamp((s - 0.7) / 0.5)))
+    }
   }
 }
+const q = new THREE.Quaternion()
 
-/** Ruhige Fassung: Karte zur Mitte, Wort erscheint, alles in den Stapel. Ohne Fahrt, Blitz und Beben. */
-async function calmScopa(fx: Fx, take: Take): Promise<void> {
-  const { clock, stage } = fx, k = getKit(fx), all = [...take.taken, take.card], lava = take.player === 1
-  k.reset(); k.root.visible = true; k.title.tint(lava)
-  const shot = stage.rig.shot, dist = shot.pos.distanceTo(shot.look) * 0.88, F = new Frame(shot, stage.rig.aspect, dist), wide = fx.layout.wide
-  const tick = clock.onTick((_, t) => { k.time.value = t % 600; for (const c of all) c.u.uTone.value = Math.min(1, exposure(c, stage)) })
+/** Ruhige Fassung: Karte in die Mitte, der Schriftzug wird gemalt, alles in den Stapel. Ohne Fahrt, Blitz und Beben. */
+async function calmScopa(fx: Fx, take: Take, info: ScopaInfo): Promise<void> {
+  const { clock, stage, world } = fx, k = getKit(fx), all = [...take.taken, take.card], w = fx.layout.wide, view = new View(stage.rig.shotFor('spiel'), stage.rig.aspect), hands = fx.cards.filter((c) => !all.includes(c) && !c.flat && c.root.position.z > 0)
+  k.reset(); const letters = [...k.title.letters, ...(info.nth > 1 ? [k.title.badge(info.nth)] : [])]
+  k.title.arrange(view, lerp(0.88, 0.96, w), lerp(0.9, 0.5, w), lerp(1.3, 1, w))
   try {
-    fx.audio.play('scopaHit', { gain: 0.6 }); fx.world.veins(HIT, 0.6, 2.4, lava ? 0xff4a14 : 0xffb53a); fx.world.erupt(0.5)
-    const step = Math.min(1.1, 4.2 / all.length)
-    all.forEach((c, i) => { c.halt(); const p = V((i - (all.length - 1) / 2) * step, 1.2 + i * 0.02, lerp(1.0, 1.3, wide)); void c.fly({ pos: p, quat: facing(p, shot.pos), scale: 1 }, { dur: 0.5 }) })
-    k.title.group.position.copy(F.at(0, lerp(0.42, 0.4, wide))); k.title.group.quaternion.copy(F.quat); k.title.arrange(F.halfW * 2 * lerp(0.62, 0.42, wide), 1 - wide)
-    for (const l of k.title.letters) { l.mesh.position.copy(l.home); l.mesh.scale.copy(l.scale); l.mesh.rotation.set(0, 0, 0); l.mesh.visible = true; l.u.uDis.value = 1; l.m.roughness = 0.72; l.u.uGoldC.value.multiplyScalar(0.6) } // matt, sonst spiegelt sich die Lampe darin
-    await clock.tween(0.6, (t) => { for (const l of k.title.letters) l.u.uDis.value = 1 - t }, outQuad)
-    fx.audio.play('cheer', { gain: 0.6 })
-    await clock.wait(1.0)
-    await clock.tween(0.4, (t) => { for (const l of k.title.letters) l.u.uDis.value = t }, inQuad)
-    await Promise.all(all.map((c, i) => c.fly(take.toPile[i]!, { dur: 0.5, arc: 0.4 })))
-    fx.audio.play('cardLand')
-  } finally { tick(); k.reset(); all.forEach((c, i) => { c.halt(); c.calm(); c.set(take.toPile[i]!) }) }
+    fx.audio.play('scopaHit', { gain: 0.6 }); world.mood(0.5, 0.5); world.erupt(0.5); world.guest.react(take.player === 0 ? 'schock' : 'freut', 2.6)
+    all.forEach((c, i) => { c.halt(); void c.fly({ pos: view.over(0.5 + (i - (all.length - 1) / 2) * Math.min(0.2, 0.7 / all.length), lerp(0.53, 0.52, w), 0.05 + i * 0.02), quat: new THREE.Quaternion(), scale: 0.95 }, { dur: 0.5 }) })
+    await clock.tween(0.5, (t) => { for (const c of hands) c.mesh.position.z = 3.4 * t })
+    for (const l of letters) { l.root.position.copy(l.home); l.root.quaternion.copy(view.sheet); l.root.visible = true; l.u.uWipe.value = -2 }
+    await clock.tween(0.9, (t) => letters.forEach((l, i) => { l.u.uWipe.value = lerp(-1.2, 1.2, clamp(t * 2 - i * 0.2)) }))
+    fx.audio.play('cheer', { gain: 0.6 }); await clock.wait(1)
+    await clock.tween(0.4, (t) => { for (const l of letters) l.u.uWipe.value = lerp(1.2, -1.2, t) })
+    world.mood(1, 0.6)
+    await Promise.all([...all.map((c, i) => c.fly(take.toPile[i]!, { dur: 0.5, arc: 0.4 })), clock.tween(0.5, (t) => { for (const c of hands) c.mesh.position.z = 3.4 * (1 - t) })]); fx.audio.play('cardLand')
+  } finally { k.reset(); for (const c of hands) c.mesh.position.set(0, 0, 0); all.forEach((c, i) => { c.halt(); c.calm(); c.set(take.toPile[i]!) }) }
 }

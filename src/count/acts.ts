@@ -1,4 +1,4 @@
-// Die Nummern der Auszählung: Türme, Waage, Lichtkegel, Duell, Stempel. Jede räumt über `kit.clearStage` der nächsten nach.
+// Die Nummern der Auszählung: Türme, Waage, Enthüllung, Duell, Stempel. Jede räumt über `kit.clearStage` der nächsten nach.
 import * as THREE from 'three'
 import type { CardView, Pose } from '../cards/card.ts'
 import { pose } from '../cards/card.ts'
@@ -7,103 +7,100 @@ import { inCubic, inOutCubic, inOutSine, inQuad, outBack, outCubic, outQuad } fr
 import { clamp, lerp, rnd, smooth } from '../core/util.ts'
 import { type Player, type ScoreLine, other, rankOf, SETTEBELLO, suitOf, SUITS } from '../game/types.ts'
 import { PRIMIERA } from '../game/score.ts'
-import { BOTH, type Kit, PALE, sideOf, TINT, tone, V } from './kit.ts'
-import { Counter, metal, word } from './letters.ts'
-import { Balance, Cone, Mark, SCALES } from './props.ts'
+import { BOTH, DUSK, type Kit, LIT, sideOf, type Stand, tone, V } from './kit.ts'
+import { Counter, word } from './letters.ts'
+import { CREAM, NIGHT, OCHRE, PETROL, RED, VELVET, WINE } from './paint.ts'
+import { Balance, Rays, Ribbon, SCALES, Spot } from './props.ts'
 
 export type Act = (k: Kit, line: ScoreLine) => Promise<void>
 type Pair<T> = [T, T]
-/** Aufgerichtete Karten bekommen wenig Lampenlicht, das gleicht dieser Faktor aus. Oben unter der Lampe braucht es weniger. */
-const UP = 2.6
-const toneAt = (y: number) => lerp(UP, 1.4, smooth(2, 4.2, y))
 const both = <T>(f: (p: Player) => T): Pair<T> => [f(0), f(1)]
 /** Wer bekommt die Zeile? Bei Punkten auf beiden Seiten (Scope) der mit mehr */
 const winnerOf = (l: ScoreLine): Player | null => (l.points[0] === l.points[1] ? null : l.points[0] > l.points[1] ? 0 : 1)
+const RX = V(1, 0, 0), RY = V(0, 1, 0), RZ = V(0, 0, 1)
 
 // ---------- CARTE: zwei Wendeltreppen ----------
+/** Steht flach auf dem Tisch und neigt sich nach oben hin vom Betrachter weg. So sieht die steile Kamera die Türme trotzdem von vorn. */
 class Tower {
   spin = 0
   whirl = 0.5
   wob = 0
-  glow = 0
-  /** Lage der Leuchtwelle, 0 = Fuß, 1 = Spitze */
-  wave = -1
-  readonly x: number
-  readonly gap: number
+  /** Seitliches Taumeln */
+  teeter = 0
+  private way: { y: number; z: number; a: number }[] = []
+  readonly base: THREE.Vector3
   readonly size: number
   readonly p: Player
-  constructor(p: Player, x: number, gap: number, size: number) { this.p = p; this.x = x; this.gap = gap; this.size = size }
+  constructor(p: Player, base: THREE.Vector3, gap: number, size: number) {
+    this.p = p; this.base = base; this.size = size
+    let y = rest, z = 0, up = 0
+    // Über der 21 rücken sie enger zusammen, sonst wächst der Turm vor das Schild
+    for (let i = 0; i <= 41; i++) { const a = 0.76 * smooth(0, 1.5, up), g = i < 21 ? gap : gap * 0.36; this.way.push({ y, z, a }); y += Math.cos(a) * g; z -= Math.sin(a) * g; up += g }
+  }
   pose(i: number): Pose {
-    const a = this.spin + i * 0.33 * sideOf(this.p), r = 0.3 * this.size
-    const y = rest + i * this.gap * (1 - this.wob * 0.14)
-    return pose(this.x + Math.sin(a) * r, y, Math.cos(a) * r, { yaw: a, pitch: 0.05, scale: this.size })
+    const w = this.way[Math.min(41, i)]!, s = sideOf(this.p), a = this.spin + i * 0.33 * s, r = 0.3 * this.size, squash = 1 - this.wob * 0.12, bend = this.teeter * (i / 20) ** 2
+    const tip = new THREE.Quaternion().setFromAxisAngle(RX, -w.a), at = V(Math.sin(a) * r, 0, Math.cos(a) * r).applyQuaternion(tip)
+    const quat = new THREE.Quaternion().setFromAxisAngle(RZ, -this.teeter * (i / 20) * 0.7).multiply(tip).multiply(new THREE.Quaternion().setFromAxisAngle(RY, a))
+    return { pos: at.add(V(this.base.x + bend, w.y * squash, this.base.z + w.z)), quat, scale: this.size }
   }
   tick(dt: number) { this.spin += dt * this.whirl * sideOf(this.p); this.wob *= Math.exp(-dt * 11) }
-  top(n: number) { return V(this.x, rest + n * this.gap + 0.1, 0) }
+  /** Mitte über der n-ten Karte */
+  top(n: number) { const w = this.way[Math.min(41, n)]!; return V(this.base.x, w.y + 0.06, this.base.z + w.z) }
 }
 
 export const carte: Act = async (k, line) => {
-  const [n0, n1] = both((p) => line.cards[p].length), most = Math.max(n0, n1), wide = k.wide
+  const [n0, n1] = both((p) => line.cards[p].length), most = Math.max(n0, n1), { wide, ui } = k, cx = k.w / 2
   const cards = both((p) => k.cardsOf(line.cards[p])), win = winnerOf(line)
-  const X = wide ? 1.7 : 1.13, size = wide ? 0.95 : 0.82, gap = Math.min(wide ? 0.125 : 0.158, (wide ? 3.1 : 4) / Math.max(22, most))
-  const towers = both((p) => new Tower(p, X * sideOf(p), gap, size)), high = 21 * gap
-  const stack = (p: Player, i: number) => (wide ? pose(sideOf(p) * (X + 1.75), rest + i * 0.0145, 0.6, { faceDown: true, yaw: sideOf(p) * -0.12, scale: 0.85 }) : pose(sideOf(p) * 0.42, rest + i * 0.0145, 1.75, { faceDown: true, yaw: sideOf(p) * -0.05, scale: 0.72 }))
-  const shot = (zoom = 1, up = 0) => () => k.frame(V(0, high * 0.5 + up, wide ? 0 : 0.55), wide ? 2 * (X + 1.75) : 2 * (X + 0.86), wide ? high + 1.4 : high + 1.7, 26, { zoom })
+  const tall = wide ? k.h * 0.118 : Math.min(k.w * 0.195, k.h * 0.09), foot = ui.foot - (wide ? 10 : tall * 0.56), dx = wide ? Math.min(160, k.w * 0.15, k.h * 0.21) : k.w * 0.315, ground = both((p) => k.board.ground(cx + dx * sideOf(p), foot)), unit = k.board.px(ground[0])
+  const size = tall / unit, gap = Math.min(0.2 * size, (foot - ui.top - (wide ? 22 : 8)) / (21 * 0.88 * unit)), towers = both((p) => new Tower(p, ground[p], gap, size))
+  const stackAt = both((p) => k.board.ground(cx + sideOf(p) * ui.big * (wide ? 0.76 : 0.69), wide ? ui.foot - 6 : ui.name + ui.r * 2.4)), small = (wide ? ui.big * 1.24 : ui.big * 1.19) / unit
+  const stack = (p: Player, i: number) => pose(stackAt[p].x, rest + i * 0.0145 * small, stackAt[p].z, { faceDown: true, yaw: sideOf(p) * -0.05, scale: small })
 
-  // Bühne frei: Licht geht zurück, Kamera senkt sich, die Stapel rücken vor
-  k.fx.world.mood(0.55, 0.9); void k.veil(1, 0.5)
-  void k.ride(shot(), 1)
+  // Die Stapel rücken in die Mitte
   k.sfx('cardSlide')
-  const settle = Promise.all(BOTH.flatMap((p) => cards[p].map((c, i) => k.go(c, stack(p, i), { delay: i * 0.004, dur: 0.6, arc: 0.7, ease: inOutCubic }))))
-  k.at(0.32, () => k.sfx('uiOpen'))
-  await k.wait(0.2)
-  void k.track(k.announce('CARTE', 'Wer hat mehr Karten?'))
+  const settle = Promise.all(BOTH.flatMap((p) => cards[p].map((c, i) => k.go(c, stack(p, i), { delay: i * 0.004, dur: 0.44, arc: 0.4, ease: inOutCubic, each: (t) => { c.u.uTone.value = lerp(1, LIT, t) } }))))
+  await k.wait(0.12)
+  void k.announce('Carte', 'Wer hat mehr Karten?', PETROL)
   k.numbers([0, 0])
   await settle
-  k.sfx('cardLand', { gain: 0.8 })
 
   // Takt: immer schneller. Ist es knapp, ab 18 Zeitlupe: Die 21. Karte entscheidet
   const tense = most >= 20 && Math.min(n0, n1) >= 16, land: number[] = []
-  let t = 0.24
-  for (let i = 1; i <= most; i++) { land.push(t); t += tense && i >= 17 && i <= 20 ? (i === 20 ? 0.5 : 0.13 + (i - 17) * 0.055) : i > 20 ? 0.055 : lerp(0.115, 0.05, clamp(i / 9)) }
-  const mark = tense ? new Mark(wide ? 6.6 : 4.3) : null, label = mark ? word('21', metal('creme'), metal('messing')) : null
-  if (mark && label) { mark.mesh.position.set(0, high + 0.02, 0); k.set.add(mark.mesh, label); label.position.set(0, high + 0.2, 0.02); label.scale.setScalar(0.001) }
-  const off = k.onTick((dt) => {
-    for (const p of BOTH) {
-      const w = towers[p]; w.tick(dt)
-      cards[p].forEach((c, j) => { const i = cards[p].length - 1 - j, g = w.glow * (0.06 + 0.55 * Math.exp(-(((i / Math.max(1, cards[p].length) - w.wave) / 0.16) ** 2))); c.u.uRim.value.copy(TINT[p]).multiplyScalar(g) })
-    }
-    mark?.u('uT', k.fx.clock.time % 50)
-  })
-  if (mark && label) k.at(land[Math.min(11, land.length - 1)]!, () => { k.track(k.tween(0.35, (u) => { mark.u('uK', u); label.scale.setScalar(0.26 * outBack(u)) })) })
-  if (tense) k.at(land[15]!, () => { void k.ride(shot(wide ? 1.2 : 1.07, high * (wide ? 0.16 : 0.08)), 0.9, inOutSine) })
-  if (tense) { k.at(land[17]! - 0.05, () => k.sfx('heartbeat', { rate: 1.15 })); k.at(land[19]! + 0.08, () => k.sfx('heartbeat', { rate: 1.05, gain: 1.2 })) }
+  let t = 0.16
+  for (let i = 1; i <= most; i++) { land.push(t); t += tense && i >= 17 && i <= 20 ? (i === 20 ? 0.54 : 0.13 + (i - 17) * 0.065) : i > 20 ? 0.055 : lerp(0.11, 0.046, clamp(i / 9)) }
+  const tape = tense ? new Ribbon(wide ? (cx - ui.digit.x - 74) * 1.66 / unit : 5) : null, mark = tense ? word('21', 'creme') : null, line21 = towers[0].top(21).add(V(-towers[0].base.x, 0, 0)).addScaledVector(k.board.out, 0.12), face = k.sign.group.quaternion.clone()
+  if (tape && mark) { for (const o of [tape.mesh, mark]) { o.position.copy(line21); o.quaternion.copy(face); k.set.add(o) } mark.position.addScaledVector(k.board.up, -0.33); mark.scale.setScalar(0.001) }
+  const off = k.onTick((dt) => { for (const p of BOTH) towers[p].tick(dt); tape?.u('uT', k.fx.clock.time % 50) })
+  if (tape && mark) k.at(land[Math.min(9, land.length - 1)]!, () => { k.sfx('whoosh', { gain: 0.4, rate: 1.4 }); void k.track(k.tween(0.32, (u) => { tape.u('uShow', outCubic(u)); mark.scale.setScalar(0.3 * outBack(u)) })) })
+  if (tense) {
+    void k.wait(land[15]!).then(() => k.near(wide ? 1.05 : 1.04, 1.1, 0, k.h * 0.42, inOutSine))
+    k.at(land[17]! - 0.05, () => k.sfx('heartbeat', { rate: 1.15 })); k.at(land[19]! + 0.1, () => k.sfx('heartbeat', { rate: 1.05, gain: 1.2 }))
+    // Beide Türme fangen an zu schwanken, bevor die Entscheidung fällt
+    const t0 = land[16]!, long = land[19]! + 0.54 - t0
+    k.at(t0, () => { void k.track(k.tween(long, (u) => { const s = u * long; for (const p of BOTH) towers[p].teeter = 0.13 * smooth(0, 1, u) * Math.sin(s * 9 + p * 2); tape?.u('uShake', 0.5 * u) })) })
+  }
 
   let broken = false
   const breakThrough = async (p: Player) => {
     broken = true
-    const w = towers[p], at = w.top(21)
-    k.verdict(p, `Mehr als die Hälfte: ${k.pointText(p, line.points[p])}`)
-    k.spray({ at, kind: 'spark', color: k.sparks(p), count: 70, speed: [2, 6], spread: 0.95, gravity: 5, drag: 1.2, size: [0.07, 0.17], life: [0.4, 0.95] })
-    k.ring(at, TINT[p], { size: 2.1, dur: 0.6, intensity: 1.3 }); k.light(at.clone().add(V(0, 1.2, 1.2)), TINT[p], 5, 0.7)
-    k.hitAt(at, 0.45, { shake: 0.32, shock: 0.5, veins: 0.6, color: p === 0 ? 0xffb53a : 0xff5a2a })
-    if (mark && label) {
-      mark.color(TINT[p]); mark.u('uX', (w.x * 2) / (wide ? 6.6 : 4.3))
-      void k.track(k.tween(0.55, (u) => { mark.u('uOpen', outCubic(u) * 1.3); mark.u('uK', 1 - u * u); label.position.y = high + 0.2 + u * 0.5; label.scale.setScalar(0.26 * (1 - inCubic(u))) }).then(() => { label.visible = false }))
+    const w = towers[p], q = towers[other(p)], at = w.top(21)
+    k.verdict(p, k.pointText(p, line.points[p]))
+    k.pow({ pos: at.clone().addScaledVector(k.board.out, -0.5), quat: k.stand(0, foot, 0, unit).facing(0, 0).quat, scale: 1 }, wide ? 1.15 : 1)
+    k.hitAt(at, 0.45, 0.3)
+    if (tape && mark) {
+      tape.u('uX', w.base.x); tape.u('uShake', 0)
+      void k.track(k.tween(0.75, (u) => { tape.u('uOpen', Math.max(0.001, u)); mark.position.addScaledVector(k.board.up, -0.05 * u); mark.rotateZ(0.03); mark.scale.setScalar(0.3 * (1 - inCubic(u))) }).then(() => { mark.visible = tape.mesh.visible = false }))
     }
-    w.glow = 1; w.whirl = 3.2
-    // Sehr hohe Türme: Kamera zurück, sonst wächst die Spitze in die Schrift
-    if (most > 24) { const top = most * gap; void k.ride(() => k.frame(V(0, top * 0.5 + 0.1, wide ? 0 : 0.55), wide ? 2 * (X + 1.75) : 2 * (X + 0.86), top + 1.5, 24), 0.6, inOutSine) }
-    void k.track(k.tween(0.75, (u) => { w.wave = lerp(-0.2, 1.3, u); w.glow = 1 - inQuad(u) * 0.75; w.whirl = lerp(3.4, 0.7, u) }))
-    k.at(0.12, () => crumble(k, cards[other(p)], towers[other(p)]))
+    w.whirl = 3.2; w.teeter = 0; void k.track(k.tween(0.8, (u) => { w.whirl = lerp(3.2, 0.7, u) }))
+    // Der andere taumelt noch einen Moment, dann sackt er zusammen
+    void k.track(k.tween(0.34, (u) => { q.teeter = Math.sin(u * 11) * 0.34 * (0.4 + u) })).then(() => crumble(k, cards[other(p)], q))
     await k.stop(0.09)
   }
-  void k.ride(shot(1.03), (land[15] ?? 1) + 0.2, inOutSine)
   await Promise.all(BOTH.flatMap((p) => Array.from({ length: cards[p].length }, (_, i) => {
     const c = cards[p][cards[p].length - 1 - i]!, slow = tense && i >= 17 && i <= 20, dur = slow ? 0.36 : 0.24
-    return k.go(c, () => towers[p].pose(i), { delay: Math.max(0, land[i]! - dur), dur, ease: slow ? inCubic : inQuad, arc: 0.5 + i * gap * 0.35, bend: 0.5 }).then(() => {
-      const w = towers[p]; k.follow(c, () => w.pose(i)); c.bend(0); w.wob = Math.min(1, w.wob + (slow ? 0.9 : 0.35))
-      k.counters[p].set(i + 1, slow ? 0.34 : 0.14)
+    return k.go(c, () => towers[p].pose(i), { delay: Math.max(0, land[i]! - dur), dur, ease: slow ? inCubic : inQuad, arc: 0.35 + i * gap * 0.3, bend: 0.5 }).then(() => {
+      const w = towers[p]; k.follow(c, () => w.pose(i)); c.bend(0); c.u.uTone.value = k.lit(w.pose(i).pos); w.wob = Math.min(1, w.wob + (slow ? 0.9 : 0.35))
+      k.counters[p].set(i + 1, slow ? 0.26 : 0.1)
       k.sfx('countTick', { rate: tone(Math.floor(i * 0.62)), pan: sideOf(p) * 0.4, gain: slow ? 1.2 : 0.75 })
       if (slow) k.sfx('cardLand', { gain: 0.7, pan: sideOf(p) * 0.4 })
       if (i === 20 && line.points[p] > 0) void k.track(breakThrough(p))
@@ -113,318 +110,293 @@ export const carte: Act = async (k, line) => {
   if (!broken) {
     if (win !== null) await breakThrough(win)
     else {
-      await k.wait(0.25)
-      k.verdict(null, `*Pari!* Gleich viele Karten, kein Punkt`)
-      if (mark && label) { mark.color(PALE); void k.track(k.tween(0.8, (u) => { mark.u('uK', (1 - u) * (0.7 + 0.3 * Math.sin(u * 40))); label.scale.setScalar(0.26 * (1 - u)) })) }
-      for (const p of BOTH) { towers[p].wob = 1; towers[p].whirl = 0.1 }
+      await k.wait(0.45)
+      k.verdict(null, '*Pari!* Gleich viele Karten, kein Punkt')
+      for (const p of BOTH) { towers[p].wob = 1; towers[p].whirl = 0.1; towers[p].teeter = 0 }
+      if (tape && mark) void k.track(k.tween(0.5, (u) => { tape.u('uShake', 0); tape.u('uShow', 1 - inCubic(u)); mark.scale.setScalar(0.3 * (1 - u)) }))
       await k.wait(0.55)
     }
   }
-  for (const p of BOTH) if (line.points[p]) { await k.wait(0.12); void k.award(p, towers[p].top(line.value[p]), line.points[p]) }
-  await k.wait(win === null ? 0.1 : 0.55)
-  off(); mark?.dispose(); label?.removeFromParent()
-  for (const c of [...cards[0], ...cards[1]]) c.u.uRim.value.setRGB(0, 0, 0)
+  for (const p of BOTH) if (line.points[p]) { await k.wait(0.1); void k.award(p, towers[p].top(line.value[p]), line.points[p]) }
+  await k.wait(win === null ? 0.1 : 0.5)
+  if (tense) void k.near(1, 0.5)
+  off(); tape?.dispose(); mark?.removeFromParent()
 }
 /** Der niedrigere Turm sackt in sich zusammen */
 function crumble(k: Kit, cards: CardView[], w: Tower) {
   const n = cards.length
   k.sfx('wood', { gain: 0.8 }); for (let i = 0; i < 5; i++) k.at(0.1 + i * 0.07, () => k.sfx('cardLand', { gain: 0.7 - i * 0.08, rate: 0.9 + i * 0.06, pan: sideOf(w.p) * 0.5 }))
   cards.forEach((c, j) => {
-    const i = n - 1 - j, a = rnd(0, Math.PI * 2), r = rnd(0.05, 0.62), y = c.root.position.y, dur = 0.16 + 0.42 * Math.sqrt(y / 3.4)
-    const to = pose(w.x + Math.cos(a) * r, rest + i * 0.017, 0.15 + Math.sin(a) * r * 0.9, { yaw: rnd(-3, 3), pitch: rnd(-0.03, 0.03), roll: rnd(-0.04, 0.04), scale: w.size })
-    void k.track(k.go(c, to, { delay: rnd(0, 0.06) + i * 0.006, dur, ease: inQuad, flip: i % 4 === 0 ? 1 : 0, bend: rnd(-0.5, 0.5), each: (t) => { c.u.uTone.value = 1 - 0.45 * t } }).then(() => { c.bend(0) }))
+    const i = n - 1 - j, a = rnd(0, Math.PI * 2), r = rnd(0.05, 0.62), y = c.root.position.y, dur = 0.16 + 0.36 * Math.sqrt(y / 3)
+    const to = pose(w.base.x + Math.cos(a) * r, rest + i * 0.017, w.base.z + Math.sin(a) * r * 0.8 - 0.1, { yaw: rnd(-3, 3), pitch: rnd(-0.03, 0.03), roll: rnd(-0.04, 0.04), scale: w.size })
+    void k.track(k.go(c, to, { delay: rnd(0, 0.05) + i * 0.005, dur, ease: inQuad, flip: i % 4 === 0 ? 1 : 0, bend: rnd(-0.5, 0.5), each: (t) => { c.u.uTone.value = LIT * (1 - 0.5 * t) } }).then(() => { c.bend(0) }))
   })
-  k.at(0.32, () => { k.hitAt(V(w.x, 0, 0), 0.4, { shake: 0.14 }); k.spray({ at: V(w.x, 0.08, 0.1), kind: 'smoke', color: 0x9a8c78, count: 16, speed: [0.5, 1.5], dir: V(0, 0.25, 0), spread: 0.95, drag: 2.4, size: [0.6, 1.2], life: [0.5, 1] }) })
+  k.at(0.26, () => { k.hitAt(w.base, 0.4, 0.14); k.dust(w.base, 9, 1.05, 0.3) })
 }
 
-// ---------- ORI: die Messingwaage ----------
+// ---------- ORI: die Waage ----------
 export const ori: Act = async (k, line) => {
-  const cards = both((p) => k.cardsOf(line.cards[p])), all = [...cards[0], ...cards[1]], wide = k.wide, win = winnerOf(line)
-  const bal = new Balance(wide ? 1.95 : 1.24), size = wide ? 0.72 : 0.56
-  const shot = () => k.frame(V(0, wide ? 2.36 : 2.12, 0), wide ? 6.6 : 4.35, wide ? 5.1 : 4.6, 13)
-  const target = shot(), sent = new Set<CardView>()
-  void k.track(k.announce('ORI', 'Wer hat mehr Münzen?'))
-  k.numbers([0, 0])
-  void k.clearStage(all, { dur: 0.38, step: 0.01 }); k.sfx('whoosh', { gain: 0.7 })
-  // Die Münzkarten bleiben und kreisen als Karussell über der Waage
-  let round = 0
-  const orbit = (i: number) => () => { const a = (i / all.length) * Math.PI * 2 + round; return k.facing(target, V(Math.sin(a) * (wide ? 2.6 : 1.5), 4.08 + Math.cos(a) * 0.16, Math.cos(a) * 1.1), 0, 0, 0, { roll: -Math.sin(a) * 0.16, scale: size }) }
+  const cards = both((p) => k.cardsOf(line.cards[p])), all = [...cards[0], ...cards[1]], { wide, ui } = k, win = winnerOf(line)
+  const arm = wide ? 1.7 : 1.24, high = ui.foot - ui.top - (wide ? 4 : 0), stand = k.stand(0, ui.foot - (wide ? 4 : 22), wide ? 24 : 20, Math.min(high / (4.15 * 0.95), (k.w - 14) / (2 * (arm + 1.02)))), bal = new Balance(arm), size = wide ? 0.62 : 0.56, sent = new Set<CardView>()
+  // Alles außer den Ori fliegt vom Tisch
+  void k.clearStage(all, { dur: 0.34, step: 0.006 }); k.sfx('whoosh', { gain: 0.7 })
   all.forEach((c, i) => {
-    if (c.root.position.y < -10) c.set(pose(sideOf(i < cards[0].length ? 0 : 1) * 4, 1, 0.6))
-    const f = orbit(i)
-    void k.go(c, f, { delay: i * 0.012, dur: 0.46, ease: outCubic, spin: c.root.position.x < 0 ? -1 : 1, each: (t) => { c.u.uGold.value = 0.8 * t; c.u.uTone.value = lerp(c.u.uTone.value, toneAt(4), t); c.u.uRim.value.setRGB(0, 0, 0) } }).then(() => { if (!sent.has(c)) k.follow(c, f) })
+    if (c.root.position.y < -10) k.fresh(c, pose(sideOf(i < cards[0].length ? 0 : 1) * 4, 1, 0.6))
+    // Sie rücken an den Rand und warten auf ihren Auftritt
+    const p: Player = i < cards[0].length ? 0 : 1, j = p === 0 ? i : i - cards[0].length, n = cards[p].length, u = j - (n - 1) / 2
+    void k.go(c, stand.facing(sideOf(p) * arm + u * 0.24, 1.75 - Math.abs(u) * 0.05, -0.75 + j * 0.03, { scale: size, roll: -u * 0.1 }), { delay: i * 0.01, dur: 0.44, ease: outCubic, each: (t) => { c.u.uTone.value = lerp(c.u.uTone.value, LIT, t) } })
   })
-  void k.ride(shot, 0.75)
-  // Die Waage kommt von oben und setzt schwer auf
-  k.set.add(bal.group); bal.group.position.set(0, 7, -0.1)
-  const off = k.onTick((dt) => { bal.update(dt); round += dt * 2.1 })
-  await k.wait(0.16)
-  await k.tween(0.34, (t) => { bal.group.position.y = 7 * (1 - t) }, inCubic)
-  k.sfx('stamp', { gain: 0.6, rate: 1.2 }); bal.push(1.1)
-  k.hitAt(V(0, 0, 0), 0.65, { shake: 0.3, veins: 0.5 }); k.ring(V(0, 0.02, 0), TINT[0], { size: 1.9, dur: 0.5, intensity: 1.4 })
-  await k.stop(0.05)
+  void k.announce('Ori', 'Wer hat mehr Münzen?', NIGHT)
+  k.numbers([0, 0])
+  // Die Waage klappt auf wie im Bilderbuch und setzt schwer auf
+  k.set.add(bal.group); stand.put(bal.group, 1); bal.group.visible = false
+  const off = k.onTick((dt) => { bal.update(dt) })
+  await k.wait(0.2)
+  bal.group.visible = true
+  await k.tween(0.34, (t) => { stand.put(bal.group, 1 - outBack(t)) })
+  k.sfx('stamp', { gain: 0.6, rate: 1.2 }); bal.push(0.9); k.hitAt(stand.base, 0.5, 0.22); k.dust(stand.base, 8, 1.1, 0.2)
 
+  const lift: Pair<number> = [0, 0]
   const slot = (p: Player, i: number) => () => {
-    const n = cards[p].length, step = n > 1 ? Math.min(0.2, 1.08 / (n - 1)) : 0, a = (i - (n - 1) / 2) * step, R = 1.55 * size / 0.56 * 0.8, pan = bal.pans[p]
-    const c = V(bal.group.position.x + pan.position.x + Math.sin(pan.rotation.z) * 1.4, bal.group.position.y + pan.position.y - SCALES.drop + 0.1 + size * 0.79 - R, 0.1 + i * 0.016)
-    return k.facing(target, c.add(V(Math.sin(a) * R, Math.cos(a) * R, 0)), 0, 0, 0, { roll: -a, scale: size })
+    const n = cards[p].length, step = n > 1 ? Math.min(0.2, 1.08 / (n - 1)) : 0, a = (i - (n - 1) / 2) * step, R = 1.24 * size / 0.56, pan = bal.pans[p]
+    return stand.facing(pan.position.x + Math.sin(pan.rotation.z) * 1.4 + Math.sin(a) * R, pan.position.y - SCALES.drop + 0.12 + size * 0.79 - R + Math.cos(a) * R + lift[p] * (1 + 0.4 * Math.sin(i * 2.1)), 0.1 + i * 0.03, { roll: -a + lift[p] * Math.sin(i * 5.3) * 0.5, scale: size })
   }
   // Abwechselnd in die Schalen, bei jeder Karte schwingt der Balken
   const order: [Player, number][] = []
   for (let i = 0; i < Math.max(cards[0].length, cards[1].length); i++) for (const p of [1, 0] as const) if (i < cards[p].length) order.push([p, i])
-  const have: Pair<number> = [0, 0], beat = Math.min(0.1, 0.85 / Math.max(1, order.length))
+  const have: Pair<number> = [0, 0], beat = Math.min(0.1, 0.7 / Math.max(1, order.length))
   await Promise.all(order.map(([p, i], j) => {
-    const last = j === order.length - 1, c = cards[p][i]!, f = slot(p, i), delay = j * beat + (last ? 0.16 : 0)
-    return k.at(delay, () => { sent.add(c) }).then(() => k.go(c, f, { dur: 0.32, ease: inQuad, arc: 0.3, spin: p === 0 ? 1 : -1, each: () => { c.u.uTone.value = toneAt(c.root.position.y) } })).then(() => {
-      k.follow(c, f); have[p]++; k.counters[p].set(have[p], 0.3)
-      bal.push(sideOf(p) * 0.85); bal.tip(clamp((have[0] - have[1]) * 0.07, -0.28, 0.28))
+    const last = j === order.length - 1, c = cards[p][i]!, f = slot(p, i), delay = j * beat + (last ? 0.12 : 0)
+    return k.at(delay, () => { sent.add(c) }).then(() => k.go(c, f, { dur: 0.32, ease: inQuad, arc: 0.7 })).then(() => {
+      k.follow(c, f); have[p]++; k.counters[p].set(have[p], 0.2)
+      bal.push(sideOf(p) * 0.85); bal.tip(clamp((have[1] - have[0]) * 0.07, -0.2, 0.2))
       k.sfx('coin', { rate: 0.8 + have[p] * 0.06, pan: sideOf(p) * 0.5 }); k.sfx('countTick', { rate: tone(j), gain: 0.7 })
-      c.u.uGold.value = 1.8; void k.track(k.tween(0.3, (t) => { c.u.uGold.value = lerp(1.8, 0.35, t) }))
-      k.spray({ at: f().pos.add(V(0, -0.3, 0.1)), kind: 'spark', color: k.sparks(0), count: 12, speed: [0.8, 2.2], gravity: 6, spread: 0.8, size: [0.04, 0.1], life: [0.25, 0.55] })
     })
   }))
   k.numbers(line.value)
-  k.sfx('scaleTip', { rate: 1.4, pan: win === null ? 0 : sideOf(win) * 0.4 })
-  await k.wait(0.2)
+  // Die Waage zögert: erst zur falschen Seite, dann zurück in die Mitte
+  const s = win === null ? 1 : sideOf(win), at = V()
+  k.sfx('drumroll', { rate: 1.5, gain: 0.8 }); void k.near(wide ? 1.05 : 1.04, 0.8, 0, k.h * 0.55)
+  bal.tip(-s * 0.13); await k.wait(0.28); bal.tip(s * 0.05); await k.wait(0.24); bal.tip(-s * 0.04); await k.wait(0.18)
   if (win !== null) {
-    const pan = () => V(bal.pans[win].position.x, bal.pans[win].position.y - SCALES.drop + 0.2, 0.2)
-    bal.tip(sideOf(win) * 0.42); bal.push(sideOf(win) * 2.6)
-    k.verdict(win, `Schwerer: ${k.pointText(win, line.points[win])}`)
-    k.sfx('coinShower', { gain: 0.8 }); k.hitAt(pan(), 0.5, { shake: 0.22 }); k.light(pan().add(V(0, 1.4, 1.6)), 0xffc060, 1.4, 0.8)
-    k.spray({ at: pan().add(V(0, 0.5, -0.05)), area: V(0.7, 0.05, 0), kind: 'spark', color: k.sparks(0), count: 80, speed: [2, 5], dir: V(0, 1, 0.2), spread: 0.45, gravity: 7, size: [0.06, 0.15], life: [0.5, 1.1], floor: 0 })
-    cards[win].forEach((c) => { void k.track(k.tween(0.5, (t) => { c.u.uGold.value = 0.35 + 0.8 * Math.sin(Math.PI * t) })) })
-    cards[other(win)].forEach((c) => { void k.track(k.tween(0.3, (t) => { c.u.uTone.value = UP * (1 - 0.6 * t); c.u.uGold.value = 0.35 * (1 - t) })) })
-    await k.wait(0.16)
-    void k.award(win, pan().add(V(0, 0.8, 0)), line.points[win]); await k.wait(0.46)
+    const lose = other(win), pan = () => stand.at(bal.pans[win].position.x, bal.pans[win].position.y - SCALES.drop + 0.3, 0.3)
+    bal.tip(s * 0.37); bal.push(s * 3); k.sfx('scaleTip', { rate: 1.5, pan: s * 0.4 })
+    await k.wait(0.12)
+    at.copy(pan()); k.pow({ ...stand.facing(0, 0), pos: at.clone().addScaledVector(k.board.out, -0.5) }, wide ? 1.5 : 1.15)
+    k.verdict(win, `Schwerer: ${k.pointText(win, line.points[win])}`); k.sfx('stamp', { gain: 0.8 })
+    k.hitAt(stand.base, 0.5, 0.3)
+    // Die leichte Schale schnellt hoch, ihre Karten hüpfen
+    void k.track(k.tween(0.5, (t) => { lift[lose] = 0.42 * Math.sin(Math.PI * Math.min(1, t * 1.05)) }).then(() => { lift[lose] = 0 }))
+    cards[lose].forEach((c) => { void k.track(k.tween(0.4, (t) => { c.u.uTone.value = LIT * (1 - 0.5 * t) })) })
+    await k.wait(0.2)
+    void k.award(win, pan().addScaledVector(k.board.up, 0.7), line.points[win]); await k.wait(0.42)
   } else {
     bal.tip(0); k.verdict(null, '*Pari!* Die Waage steht still, kein Punkt')
     await k.wait(0.85)
   }
+  void k.near(1, 0.5)
   // Waage und Karten bleiben stehen, die nächste Nummer holt sie ab
-  leftover = { bal, off }
+  leftover = { bal, off, stand }
 }
-let leftover: { bal: Balance; off: () => void } | null = null
-/** Waage nach oben aus dem Bild ziehen, falls sie noch steht */
-export function liftBalance(k: Kit) {
+let leftover: { bal: Balance; off: () => void; stand: Stand } | null = null
+/** Waage wieder zuklappen, falls sie noch steht */
+export function foldBalance(k: Kit) {
   if (!leftover) return
-  const { bal, off } = leftover; leftover = null
-  bal.push(1.5)
-  void k.track(k.tween(0.42, (t) => { bal.group.position.y = 7 * t }, inCubic).then(() => { off(); bal.group.removeFromParent() }))
+  const { bal, off, stand } = leftover; leftover = null
+  void k.track(k.tween(0.26, (t) => { stand.put(bal.group, t * 1.03) }, inQuad).then(() => { off(); bal.group.removeFromParent() }))
 }
 /** Falls die Show zwischendrin endet */
 export function resetActs() { leftover?.off(); leftover?.bal.group.removeFromParent(); leftover = null }
 
-// ---------- SETTEBELLO: verdeckt im Lichtkegel ----------
+// ---------- SETTEBELLO: verdeckt im Verfolgerlicht ----------
 export const settebello: Act = async (k, line) => {
-  const owner = winnerOf(line), id = line.cards[0][0] ?? line.cards[1][0] ?? SETTEBELLO
-  const card = k.card(id)!, C = V(0, 1.95, 0), wide = k.wide, big = wide ? 1.55 : 1.5
-  const shot = () => k.frame(C, 3.5, wide ? 3 : 3.3, 9), target = shot(), cone = new Cone(9, 0.35, 2.1)
-  cone.mesh.position.set(0, -0.02, -0.25); k.set.add(cone.mesh)
-  void k.track(k.announce('SETTEBELLO', 'Die goldene Sieben. Wer hat sie?'))
-  k.numbers(null)
-  void k.ride(shot, 0.7); void k.track(k.fx.stage.post.dim(0.5, 0.4, C, 0.5)); k.fx.world.mood(0.32, 0.4)
-  // Alles Gold stürzt in einem Wirbel zusammen, übrig bleibt eine verdeckte Karte
-  liftBalance(k); k.sfx('whoosh')
-  const swirl = [...k.seen].filter((c) => c !== card && c.root.position.y > -10)
+  const owner = winnerOf(line), id = line.cards[0][0] ?? line.cards[1][0] ?? SETTEBELLO, card = k.card(id)!, { wide, ui } = k
+  const tall = (ui.foot - ui.top) * (wide ? 0.74 : 0.8), stand = k.stand(0, ui.foot - (wide ? 24 : 8), 0, tall / 1.62), mid = 0.98, spot = new Spot(), rays = new Rays(owner === 1 ? CREAM : RED, owner === 1 ? RED : OCHRE), bright = 2.7
+  spot.mesh.position.copy(k.board.ground(k.w / 2, ui.foot - 18, 0.006)); spot.mesh.scale.set(stand.size * 1.05, 1, stand.size * 0.62); k.set.add(spot.mesh, rays.group)
+  rays.group.position.copy(stand.at(0, mid, 0)); rays.group.quaternion.copy(k.sign.group.quaternion)
+  void k.announce('Settebello', 'Die goldene Sieben. Wer hat sie?', WINE)
+  k.numbers(null); k.fx.world.mood(0.2, 0.4)
+  // Alles stürzt in einem Wirbel zusammen, übrig bleibt eine verdeckte Karte
+  foldBalance(k); k.sfx('whoosh')
+  const C = stand.at(0, mid, 0), swirl = [...k.seen].filter((c) => c !== card && c.root.position.y > -10)
   swirl.forEach((c, i) => {
-    const a = c.pose, d = a.pos.clone().sub(C), r0 = Math.hypot(d.x, d.y), a0 = Math.atan2(d.y, d.x)
-    k.halt(c); const run = k.run(c)
-    void k.track(k.tween(0.44 + i * 0.01, (t) => {
-      const e = inQuad(t), r = r0 * (1 - e), w = a0 + e * 5.5
-      c.root.position.set(C.x + Math.cos(w) * r, C.y + Math.sin(w) * r, a.pos.z * (1 - e) - 0.15 * e); c.root.quaternion.copy(a.quat).premultiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), e * 5.5)); c.root.scale.setScalar(a.scale * (1 - e * 0.85))
-      c.u.uGold.value = 0.4 + e * 1.6; c.u.uTone.value = UP
+    const a = c.pose, r0 = Math.hypot(a.pos.x - C.x, a.pos.z - C.z), a0 = Math.atan2(a.pos.z - C.z, a.pos.x - C.x); k.halt(c); const run = k.run(c)
+    void k.track(k.tween(0.4 + i * 0.01, (t) => {
+      const e = inQuad(t), r = r0 * (1 - e), w = a0 + e * 5
+      c.root.position.set(C.x + Math.cos(w) * r, lerp(a.pos.y, C.y, e), C.z + Math.sin(w) * r); c.root.quaternion.copy(a.quat).premultiply(new THREE.Quaternion().setFromAxisAngle(RY, -e * 5)); c.root.scale.setScalar(a.scale * (1 - e * 0.9))
     }).then(() => { if (k.run(c) === run) k.park(c) }))
   })
-  if (card.root.position.y < -10) card.set({ ...k.facing(target, C, 0, 3, 0, { down: true }), scale: 0.4 })
-  await k.go(card, k.facing(target, C, 0, 0, 0, { down: true, scale: 0.35 }), { dur: 0.42, ease: inQuad, spin: 2, each: (t) => { cone.k = t } })
-  k.ring(C, TINT[0], { size: 2, dur: 0.5, facing: true, intensity: 1.6 }); k.sfx('drumroll', { rate: 1.26 })
+  if (card.root.position.y < -10) k.fresh(card, stand.facing(0, 3, 0, { down: true, scale: 0.4 }))
+  await k.go(card, stand.facing(0, mid, 0, { down: true, scale: 0.4 }), { dur: 0.36, ease: inQuad, spin: 1, each: (t) => { spot.k = smooth(0.5, 1, t); card.u.uTone.value = lerp(LIT, bright, t) } })
+  k.sfx('stamp', { gain: 0.5, rate: 0.8 }); k.sfx('drumroll', { rate: 1.2 })
+  void k.near(wide ? 1.08 : 1.07, 1.5, 0, k.h * 0.55, inOutSine)
 
-  // Trommelwirbel: Das Licht springt zwischen beiden Seiten hin und her
-  const times = [0.22, 0.44, 0.63, 0.78, 0.9, 1, 1.08], all = 1.16, start = both((p) => sideOf(p)), own = owner ?? 0
-  const col = new THREE.Color()
+  // Trommelwirbel: Die Karte wird hin und her gerissen, erst ruhig, dann immer hastiger
+  const times = [0.2, 0.42, 0.61, 0.77, 0.9, 1, 1.08], all = 1.2, own = owner ?? 0
   await k.tween(all, (t) => {
     const s = t * all, n = times.filter((x) => s >= x).length, since = s - (times[n - 1] ?? 0), grow = outBack(clamp(s / 0.3))
-    const side = n === 0 || n === times.length ? 0 : (n & 1 ? start[own]! * -1 : start[own]!), kick = Math.exp(-since * 9)
-    const p: Player = side > 0 ? 0 : 1
-    col.copy(side === 0 ? PALE : TINT[p])
-    const q = k.facing(target, C, side * 0.55 * (1 - kick), Math.sin(s * 40) * 0.012 * (s / all), 0, { down: true, roll: -side * 0.13 * (1 - kick), scale: big * lerp(0.23, 1, grow) * (1 + 0.05 * (s / all)) })
-    if (side !== 0 || n === 0) card.set(q); else { const now = card.pose; card.set({ pos: now.pos.lerp(q.pos, 0.35), quat: now.quat.slerp(q.quat, 0.35), scale: q.scale }) }
-    card.u.uTone.value = UP; card.u.uRim.value.copy(col).multiplyScalar(side === 0 ? 0.25 : 0.4 + 0.7 * kick); cone.color(col); cone.k = 0.9 + 0.8 * kick
+    const side = n === 0 || n === times.length ? 0 : (n & 1 ? -sideOf(own) : sideOf(own)), kick = Math.exp(-since * 10)
+    const q = stand.facing(side * 0.34 * (1 - kick), mid + Math.sin(s * 44) * 0.012 * t, 0, { down: true, roll: -side * 0.1 * (1 - kick), scale: lerp(0.4, 1, grow) * (1 - 0.06 * smooth(1.08, 1.2, s)) }), now = card.pose
+    card.set({ pos: now.pos.lerp(q.pos, 0.4), quat: now.quat.slerp(q.quat, 0.4), scale: q.scale })
+    spot.k = 1 - 0.35 * kick * (n ? 1 : 0)
   })
 
-  // Aufdecken
-  const w = owner ?? 0, open = k.facing(target, C, 0, 0, 0.35, { scale: big * 1.12 }), from = card.pose, turn = new THREE.Quaternion(), axis = V(0, 0, 1)
-  card.u.uRim.value.setRGB(0, 0, 0)
-  await k.tween(0.2, (t) => { card.root.position.lerpVectors(from.pos, open.pos, t); card.root.scale.setScalar(lerp(from.scale, open.scale, t)); card.root.quaternion.copy(open.quat).multiply(turn.setFromAxisAngle(axis, Math.PI * 3 * (1 - t))) }, outQuad)
-  const gold = [new THREE.Color(3.2, 1.9, 0.45), new THREE.Color(2.6, 2, 1)]
-  card.u.uGold.value = 1.5; card.u.uTone.value = UP * 1.15
-  k.sfx('settebelloHit', { gain: 0.8 }); k.flash('#ffc65a', 0.09, 0.35); k.light(C.clone().add(V(-0.4, 2.4, 3)), 0xffc060, 1.1, 0.8); cone.color(TINT[w]); cone.k = 1.5
-  k.ring(C.clone().add(V(0, 0, -0.1)), TINT[0], { size: 3, dur: 0.7, facing: true, intensity: 1.8 })
-  k.spray({ at: C.clone().add(V(0, 0, -0.12)), kind: 'spark', color: gold, count: 120, speed: [2.5, 6.5], spread: 1, drag: 2, gravity: 2.5, size: [0.06, 0.18], life: [0.5, 1.15], area: V(0.6, 1, 0) })
-  k.hitAt(V(0, 0, 0), 0.5, { shake: 0.3, shock: 0.5, veins: 0.8 })
+  // Aufdecken: ein Atemzug Stille, dann der Schlag
+  const open = stand.facing(0, mid, 0.35, { scale: 1.06 }), from = card.pose, turn = new THREE.Quaternion()
+  await k.wait(0.1)
+  await k.tween(0.2, (t) => { card.root.position.lerpVectors(from.pos, open.pos, t); card.root.scale.setScalar(lerp(from.scale, open.scale, t)); card.root.quaternion.copy(open.quat).multiply(turn.setFromAxisAngle(RZ, Math.PI * (1 - t))) }, outQuad)
+  // So groß, dass die Strahlen dem Gegner bis knapp unters Kinn reichen
+  const at = stand.at(0, mid, 0), reach = (ui.foot - (wide ? 24 : 8) - tall * 0.6 - k.h * (wide ? 0.26 : 0.235)) / k.board.px(at) * 0.86, offRays = k.onTick((dt) => { rays.group.rotateZ(dt * 0.4) })
+  void k.track(k.tween(0.34, (t) => { rays.group.scale.setScalar(Math.max(0.001, reach * lerp(outCubic(t), outBack(t), 0.4))); spot.k = Math.max(0, 1 - t * 5) }))
+  k.sfx('settebelloHit', { gain: 0.8 }); k.hitAt(V(0, 0, 0), 0.6, 0.4); k.fx.world.mood(0.4, 0.15); void k.track(k.tween(0.15, (t) => { card.u.uTone.value = lerp(bright, LIT * 1.15, t) }))
   k.numbers(line.value)
-  if (owner !== null) k.verdict(owner, `Die goldene Sieben! ${k.pointText(owner, line.points[owner])}`); else k.verdict(null, 'Niemand hat das Settebello')
-  await k.stop(0.1)
-  void k.track(k.tween(0.8, (t) => { card.u.uGold.value = lerp(1.5, 0.4, t); cone.k = lerp(1.5, 0.8, t) }))
+  if (owner !== null) k.verdict(owner, `Die goldene Sieben: ${k.pointText(owner, line.points[owner])}`, true); else k.verdict(null, 'Niemand hat das Settebello')
+  await k.stop(0.12)
+  await k.wait(0.26)
   const s = owner === null ? 0 : sideOf(owner)
-  await k.go(card, k.facing(target, C, s * 0.28, 0, 0.35, { roll: -s * 0.07, scale: big }), { dur: 0.34, ease: outCubic })
-  if (owner !== null) void k.award(owner, C.clone().add(V(s * 0.3, 0.2, 0.6)), line.points[owner])
-  await k.wait(0.45)
-  void k.track(k.fx.stage.post.dim(0, 0.4)); k.fx.world.mood(0.55, 0.4)
-  void k.track(k.tween(0.35, (t) => { cone.k = 0.8 * (1 - t) }).then(() => cone.dispose()))
+  void k.go(card, stand.facing(s * 0.2, mid + 0.03, 0.35, { roll: -s * 0.07, scale: 1 }), { dur: 0.34, ease: outCubic })
+  if (owner !== null) void k.award(owner, stand.at(s * 0.3, 1.3, 0.6), line.points[owner])
+  await k.wait(0.44)
+  void k.near(1, 0.5); k.fx.world.mood(DUSK, 0.4)
+  void k.track(k.tween(0.26, (t) => { rays.group.scale.setScalar(Math.max(0.001, reach * (1 - inCubic(t)))) }).then(() => { offRays(); rays.group.removeFromParent(); spot.dispose() }))
 }
 
 // ---------- PRIMIERA: Duell je Farbe ----------
 export const primiera: Act = async (k, line) => {
-  const wide = k.wide, C = V(0, 2.62, 0), win = winnerOf(line), size = wide ? 0.62 : 0.5, step = wide ? 0.72 : 0.53
-  const shot = () => k.frame(C.clone().add(V(0, -0.12, 0)), wide ? 5.9 : 4.3, 4.45, 8, { yaw: k.aside }), target = shot()
+  const { wide, ui } = k, win = winnerOf(line), high = ui.foot - ui.top, stand = k.stand(0, ui.foot, 0, wide ? high / 3.85 : Math.min(high / 3.72, k.w / 4.25))
+  const size = wide ? 0.58 : 0.5, step = wide ? 0.68 : 0.53, rowY = size * 0.81 + 0.3, big = wide ? 1.24 : 1.22, up = wide ? 2.75 : 2.62, bigX = wide ? 1.05 : 0.95, dim = LIT * 0.5
   const bySuit = both((p) => SUITS.map((s) => line.cards[p].find((id) => suitOf(id) === s)))
-  void k.track(k.announce('PRIMIERA', 'Beste Karte je Farbe, die *7* zählt am meisten'))
-  liftBalance(k); void k.clearStage([], { dur: 0.36 })
-  void k.ride(shot, 0.6); k.numbers([0, 0])
+  void k.announce('Primiera', 'Beste Karte je Farbe, die *7* zählt am meisten', VELVET)
+  foldBalance(k); void k.clearStage([], { dur: 0.32 }); k.numbers([0, 0])
   const tags: Counter[] = [], sum: Pair<number> = [0, 0], placed: Pair<CardView[]> = [[], []]
   const offTags = k.onTick((dt) => { for (const t of tags) t.tick(dt) })
-  const slotAt = (p: Player, j: number, o: { scale?: number; roll?: number; y?: number } = {}) => k.facing(target, C, sideOf(p) * (wide ? 1.55 : 1.1) + (j - 1.5) * step, (wide ? -1.5 : -1.48) + (o.y ?? 0), j * 0.004, { scale: o.scale ?? size, roll: o.roll })
-  await k.wait(0.22)
-  const bigX = wide ? 1.2 : 0.98, big = wide ? 1.2 : 1.24, high = wide ? 0.9 : 0.98, near = toneAt(C.y + high)
-  const starts = [0, 0.74, 1.22, 1.64]
+  const slotAt = (p: Player, j: number, o: { scale?: number; roll?: number; y?: number } = {}) => stand.facing(sideOf(p) * (wide ? 1.5 : 1.06) + (j - 1.5) * step, rowY + (o.y ?? 0), 0.06 + j * 0.004, { scale: o.scale ?? size, roll: o.roll })
+  await k.wait(0.24)
+  // Die letzte Farbe entscheidet: Sie bekommt mehr Zeit
+  const starts = [0, 0.86, 1.46, 2.06]
   // Werte des vorigen Paars, solange es noch oben steht: Sie weichen, damit nie zwei Zahlen übereinander liegen
   const hangs: THREE.Group[][] = SUITS.map(() => []), landed = SUITS.map(() => false)
-  await Promise.all(SUITS.map(async (suit, j) => {
+  await Promise.all(SUITS.map(async (_, j) => {
     if (starts[j]) await k.wait(starts[j]!)
     hangs.forEach((g, i) => { if (i < j && !landed[i]) for (const x of g) x.visible = false })
-    const id = both((p) => bySuit[p][j]), val = both((p) => (id[p] === undefined ? 0 : PRIMIERA[rankOf(id[p]!)]))
-    const pair = both((p) => (id[p] === undefined ? null : k.card(id[p]!) ?? null)), long = j === 0 ? 0.24 : 0
+    const id = both((p) => bySuit[p][j]), val = both((p) => (id[p] === undefined ? 0 : PRIMIERA[rankOf(id[p]!)])), final = j === 3
+    const pair = both((p) => (id[p] === undefined ? null : k.card(id[p]!) ?? null)), long = j === 0 ? 0.14 : final ? 0.26 : 0
     if (!pair[0] && !pair[1]) return
     k.sfx('cardFlick', { gain: 1.2 }); k.sfx('whoosh', { gain: 0.35, rate: 1.5 })
     // Beide treten an, jede mit ihrem Wert
     await Promise.all(BOTH.map(async (p) => {
       const c = pair[p]; if (!c) return
-      const s = sideOf(p), tag = new Counter(metal(p === 0 ? 'gold' : 'rot', 1.15), metal('messing'))
+      const s = sideOf(p), tag = new Counter(p === 0 ? 'creme' : 'rot')
       tag.scaleTo(0.001); tag.set(val[p]); tag.group.visible = true; tags.push(tag)
-      const hang = new THREE.Group(); hang.rotation.x = -Math.PI / 2; hang.position.set(0, 0.06, 1.13); hang.add(tag.group); hang.name = 'wert'; c.root.add(hang); hangs[j]!.push(hang)
-      k.fresh(c, k.facing(target, C, s * 4.4, high + 0.3, 0.4, { roll: -s * 0.9, scale: big }), near)
-      if (suit === 'ori') c.u.uGold.value = 0.5
-      await k.go(c, k.facing(target, C, s * bigX, high, 0.25, { scale: big, roll: s * 0.04 }), { dur: 0.26, ease: outCubic, spin: s })
-      tag.scaleTo(0.36); tag.hit(0.9)
+      const hang = new THREE.Group(); hang.rotation.x = -Math.PI / 2; hang.position.set(0, 0.1, 0.86); hang.add(tag.group); hang.name = 'wert'; c.root.add(hang); hangs[j]!.push(hang)
+      k.fresh(c, stand.facing(s * 3.6, up + 0.2, 0.4, { roll: -s * 0.9, scale: big }))
+      await k.go(c, stand.facing(s * bigX, up, 0.25, { scale: big, roll: s * 0.04 }), { dur: 0.22, ease: outCubic })
+      tag.scaleTo(0.42); tag.hit(0.7)
     }))
-    k.sfx('countTick', { rate: tone(j * 2) })
-    await k.wait(0.15 + long)
+    k.sfx('countTick', { rate: tone(j * 2) }); if (final) k.sfx('heartbeat', { gain: 1.1 })
+    await k.wait(0.1 + long)
     // Zusammenstoß
-    const better: Player | null = val[0] === val[1] ? null : val[0] > val[1] ? 0 : 1, at = k.facing(target, C, 0, high, 0.3).pos
+    const better: Player | null = val[0] === val[1] ? null : val[0] > val[1] ? 0 : 1
     if (pair[0] && pair[1]) {
-      await Promise.all(BOTH.map((p) => k.go(pair[p]!, k.facing(target, C, sideOf(p) * 0.6 * (big / 1.24), high, 0.25, { scale: big, roll: -sideOf(p) * 0.13 }), { dur: 0.09, ease: inQuad })))
-      k.sfx('blade', { gain: 0.55, rate: 1 + j * 0.06 }); k.sfx('cardLand', { gain: 0.9 }); k.fx.stage.rig.shake(k.fast ? 0 : 0.17)
-      k.spray({ at, kind: 'spark', color: better === null ? [new THREE.Color(2, 1.8, 1.4)] : k.sparks(better), area: V(0.03, 0.55, 0.05), count: 46, speed: [1.8, 5], dir: V(0, 1, 0.3), spread: 0.85, gravity: 6, drag: 1, size: [0.05, 0.14], life: [0.25, 0.6] })
+      // Kurz ausholen, dann krachen sie aneinander
+      await Promise.all(BOTH.map((p) => k.go(pair[p]!, stand.facing(sideOf(p) * (bigX + 0.14), up, 0.25, { scale: big, roll: sideOf(p) * 0.1 }), { dur: 0.09, ease: outQuad })))
+      await Promise.all(BOTH.map((p) => k.go(pair[p]!, stand.facing(sideOf(p) * 0.6 * big / 1.22, up, 0.25, { scale: big, roll: -sideOf(p) * 0.12 }), { dur: 0.08, ease: inQuad })))
+      k.sfx('blade', { gain: 0.45, rate: 1 + j * 0.06 }); k.sfx('cardLand', { gain: 0.9 }); k.fx.stage.rig.shake(k.fast ? 0 : 0.18)
+      k.pow(stand.facing(0, up + 0.1, 0.7), stand.size * (final ? 0.95 : 0.6), 0.26, true)
       await k.stop(0.045)
     }
     await Promise.all(BOTH.map((p) => {
       const c = pair[p]; if (!c) return Promise.resolve()
       const s = sideOf(p), won = better === p, lost = better !== null && !won
       if (won) tags.find((t) => t.group.parent?.parent === c.root)?.hit(0.45)
-      return k.go(c, k.facing(target, C, s * (won ? bigX * 0.86 : bigX * 1.12), high + (won ? 0.06 : -0.1), won ? 0.45 : 0.1, { scale: big * (won ? 1.1 : 0.92), roll: lost ? -s * 0.2 : 0 }), { dur: 0.16, ease: outCubic, each: (t) => { c.u.uRim.value.copy(TINT[p]).multiplyScalar(won ? 0.9 * t : 0); if (lost) c.u.uTone.value = near * (1 - 0.5 * t) } })
+      return k.go(c, stand.facing(s * (won ? bigX * 0.9 : bigX * 1.1), up + (won ? 0.05 : -0.1), won ? 0.45 : 0.1, { scale: big * (won ? 1.06 : 0.9), roll: lost ? -s * 0.22 : 0 }), { dur: 0.14, ease: outCubic, each: (t) => { if (lost) c.u.uTone.value = lerp(LIT, dim, t) } })
     }))
-    await k.wait(0.05 + long * 0.6)
+    await k.wait(0.04 + long * 0.7)
     // In die eigene Reihe, Werte zählen zusammen
     await Promise.all(BOTH.map(async (p) => {
       const c = pair[p]; if (!c) return
       placed[p].push(c)
-      await k.go(c, slotAt(p, j), { dur: 0.27, ease: inOutCubic, arc: 0.25, each: (t) => { c.u.uRim.value.multiplyScalar(1 - t * 0.4); c.u.uTone.value = lerp(c.u.uTone.value, UP, t) } })
-      c.u.uRim.value.setRGB(0, 0, 0); sum[p] += val[p]; k.counters[p].set(sum[p], 0.35); k.sfx('countTick', { rate: tone(4 + j * 2 + p), pan: sideOf(p) * 0.4 })
+      await k.go(c, slotAt(p, j), { dur: 0.26, ease: inOutCubic, arc: 0.2, each: (t) => { c.u.uTone.value = lerp(c.u.uTone.value, LIT, t) } })
+      sum[p] += val[p]; k.counters[p].set(sum[p], 0.24); k.sfx('countTick', { rate: tone(4 + j * 2 + p), pan: sideOf(p) * 0.4 })
     }))
     landed[j] = true; for (const x of hangs[j]!) x.visible = true
   }))
   k.numbers(line.value)
-  k.sfx('heartbeat', { gain: 0.9 }); await k.wait(0.26)
-  const short = both((p) => bySuit[p].some((id) => id === undefined))
-  const rise = (p: Player) => placed[p].forEach((c, i) => { const j = SUITS.indexOf(suitOf(c.id)); void k.track(k.go(c, slotAt(p, j, { scale: size * 1.16, y: 0.32 }), { delay: i * 0.05, dur: 0.3, ease: outBack, each: (t) => { c.u.uRim.value.copy(TINT[p]).multiplyScalar(0.38 * t) } })) })
-  const slump = (p: Player) => placed[p].forEach((c, i) => { const j = SUITS.indexOf(suitOf(c.id)); void k.track(k.go(c, slotAt(p, j, { scale: size * 0.94, y: -0.1, roll: rnd(-0.24, 0.24) }), { delay: i * 0.04, dur: 0.28, ease: inOutCubic, each: (t) => { c.u.uTone.value = UP * (1 - 0.6 * t) } })) })
+  // Stille, zwei Herzschläge, dann steigt eine Reihe auf und die andere fällt um
+  k.sfx('heartbeat', { gain: 1.1 }); k.fx.world.mood(0.3, 0.25); await k.wait(0.38)
+  const short = both((p) => bySuit[p].some((id) => id === undefined)), of = (c: CardView) => SUITS.indexOf(suitOf(c.id))
+  const rise = (p: Player) => placed[p].forEach((c, i) => { void k.track(k.go(c, stand.facing(sideOf(p) * 0.32 + (of(c) - 1.5) * step * 1.5, up - 0.2, 0.3 + i * 0.02, { scale: size * 1.7, roll: (1.5 - of(c)) * 0.07 }), { delay: i * 0.04, dur: 0.3, ease: outBack })) })
+  const slump = (p: Player) => placed[p].forEach((c, i) => { void k.track(k.go(c, slotAt(p, of(c), { scale: size * 0.94, y: -0.12, roll: rnd(-0.3, 0.3) }), { delay: i * 0.04, dur: 0.28, ease: inOutCubic, each: (t) => { c.u.uTone.value = LIT * (1 - 0.55 * t) } })) })
   if (win !== null) {
-    rise(win); slump(other(win))
-    const dat = k.info.names[other(win)].toLowerCase() === 'du' ? 'Dir' : k.info.names[other(win)]
-    k.verdict(win, short[other(win)] && !short[win] ? `${dat} fehlt eine Farbe: ${k.pointText(win, line.points[win])}` : `${line.value[win]} schlägt ${line.value[other(win)]}: ${k.pointText(win, line.points[win])}`)
-    const at = k.facing(target, C, sideOf(win) * 1.1, -1.3, 0.3).pos
-    k.spray({ at, kind: 'spark', color: k.sparks(win), count: 70, speed: [1.5, 4.5], spread: 0.6, gravity: 5, size: [0.05, 0.14], life: [0.4, 0.9], area: V(0.9, 0.2, 0) }); k.hitAt(V(sideOf(win), 0, 0), 0.4, { shake: 0.2, veins: 0.5, color: win === 0 ? 0xffb53a : 0xff5a2a }); k.light(at.clone().add(V(0, 1, 2)), TINT[win], 4, 0.7)
-    await k.wait(0.22); void k.award(win, at.clone().add(V(0, 0.3, 0.2)), line.points[win]); await k.wait(0.65)
-  } else { k.verdict(null, short[0] && short[1] ? 'Beiden fehlt eine Farbe: kein Punkt' : '*Pari!* Gleiche Summe, kein Punkt'); await k.wait(0.85) }
+    const lose = other(win); rise(win); slump(lose)
+    await k.wait(0.16); k.fx.world.mood(DUSK, 0.2)
+    k.verdict(win, short[lose] && !short[win] ? `${k.dative(lose)} fehlt eine Farbe: ${k.pointText(win, line.points[win])}` : `${line.value[win]} schlägt ${line.value[lose]}: ${k.pointText(win, line.points[win])}`, true)
+    const at = stand.facing(sideOf(win) * 0.32, up - 0.2, -0.2); k.pow(stand.facing(sideOf(win) * 0.32, up - 0.55, -0.2), stand.size * (wide ? 1.9 : 1.55), 0.5); k.hitAt(V(sideOf(win), 0, 0), 0.5, 0.32); k.sfx('stamp', { gain: 0.8 })
+    await k.wait(0.24); void k.award(win, at.pos.clone().addScaledVector(k.board.out, 1), line.points[win]); await k.wait(0.48)
+  } else { k.fx.world.mood(DUSK, 0.2); k.verdict(null, short[0] && short[1] ? 'Beiden fehlt eine Farbe: kein Punkt' : '*Pari!* Gleiche Summe, kein Punkt'); await k.wait(0.85) }
   offTags()
   for (const p of BOTH) for (const c of placed[p]) stripTag(c)
 }
 /** Wertziffern von der Karte nehmen */
 export function stripTag(c: CardView) { for (const o of [...c.root.children]) if (o.name === 'wert') c.root.remove(o) }
 
-// ---------- SCOPE: jede knallt mit Stempel auf den Tisch ----------
+// ---------- SCOPE: jede knallt wie ein Stempel auf den Tisch ----------
 export const scope: Act = async (k, line) => {
-  const wide = k.wide, cards = both((p) => k.cardsOf(line.cards[p])), total = cards[0].length + cards[1].length, X = wide ? 1.6 : 0.99, size = wide ? 1.05 : 0.95
-  const shot = () => k.frame(V(0, 0, 0.05), wide ? 5.6 : 3.9, 3.7, 52)
-  liftBalance(k); void k.clearStage([], { dur: 0.34 })
-  void k.track(k.announce('SCOPE', 'Jede Scopa ein Punkt'))
-  void k.ride(shot, 0.55); k.numbers([0, 0])
-  await k.wait(0.36)
+  const { wide, ui } = k, cards = both((p) => k.cardsOf(line.cards[p])), total = cards[0].length + cards[1].length, cx = k.w / 2, win = winnerOf(line)
+  const top = k.board.ground(cx, ui.top + 34).z, low = k.board.ground(cx, ui.foot - 30).z, midZ = (top + low) / 2, unit = k.board.px(V(0, 0, midZ)), X = (wide ? Math.min(150, k.h * 0.2) : k.w * 0.25) / unit, size = (wide ? k.h * 0.13 : Math.min(k.w * 0.235, k.h * 0.108)) / unit
+  foldBalance(k); void k.clearStage([], { dur: 0.32 })
+  void k.announce('Scope', 'Jede Scopa ein Punkt', PETROL); k.numbers([0, 0])
+  await k.wait(0.28)
   const order: [Player, number][] = []
   for (let i = 0; i < Math.max(cards[0].length, cards[1].length); i++) for (const p of [1, 0] as const) if (i < cards[p].length) order.push([p, i])
-  const beat = clamp(1.9 / total, 0.2, 0.37), have: Pair<number> = [0, 0], target = shot()
+  const beat = clamp(1.7 / total, 0.18, 0.36), have: Pair<number> = [0, 0]
   await Promise.all(order.map(async ([p, i], j) => {
-    const c = cards[p][i]!, n = cards[p].length, dz = n > 1 ? Math.min(0.66, 2.3 / (n - 1)) : 0, s = sideOf(p)
-    const to = pose(s * X + ((i % 2) - 0.5) * 0.07, rest + i * 0.02, (i - (n - 1) / 2) * dz, { yaw: Math.PI / 2 + rnd(-0.09, 0.09), scale: size })
+    const c = cards[p][i]!, n = cards[p].length, dz = n > 1 ? Math.min(0.8 * size, (low - top - size) / (n - 1)) : 0, s = sideOf(p)
+    const to = pose(s * X + ((i % 2) - 0.5) * 0.07, 0.07 + i * 0.02, midZ + (i - (n - 1) / 2) * dz, { yaw: Math.PI / 2 + rnd(-0.09, 0.09), scale: size })
     if (j) await k.wait(j * beat)
-    k.fresh(c, { pos: V(s * X * 0.8, 6.5, to.pos.z + 1.2), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.9, s * 1.9, 0.5 * s)), scale: size * 1.5 }, 1.25)
-    k.sfx('cardFlick'); if (suitOf(c.id) === 'ori') c.u.uGold.value = 0.8
+    k.fresh(c, { pos: V(s * (X + 1.6), 5, to.pos.z + 3), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.9, s * 1.9, 0.5 * s)), scale: size * 1.5 })
+    k.sfx('cardFlick')
     await k.go(c, to, { dur: 0.25, ease: inCubic, bend: 0.7 })
     c.bend(0)
     k.sfx('stamp', { gain: 0.85, rate: 1 + j * 0.03, pan: s * 0.3 })
-    have[p]++; k.counters[p].set(have[p], 0.5)
-    k.hitAt(to.pos, 0.55, { shake: 0.24, veins: 0.42, color: p === 0 ? 0xffb53a : 0xff5a2a, shock: j % 2 ? 0 : 0.3 })
-    k.ring(to.pos.clone().setY(0.03), TINT[p], { size: 1.9, dur: 0.5, intensity: 1.7 })
-    k.spray({ at: to.pos.clone().setY(0.06), kind: 'spark', color: k.sparks(p), count: 34, speed: [2, 5], dir: V(0, 0.4, 0), spread: 0.9, gravity: 6, drag: 1.5, size: [0.05, 0.13], life: [0.3, 0.7], floor: 0, area: V(0.6, 0, 0.35) })
-    void k.track(k.tween(0.35, (t) => { c.u.uRim.value.copy(TINT[p]).multiplyScalar(0.6 * (1 - t)) }))
+    have[p]++; k.counters[p].set(have[p], 0.36)
+    k.hitAt(to.pos, 0.5, 0.24)
+    k.pow(pose(to.pos.x, 0.012, to.pos.z), size * 1.5, 0.4)
     // Nachfedern
     void k.track(k.tween(0.24, (t) => { c.root.position.y = to.pos.y + Math.abs(Math.sin(t * Math.PI * 2)) * 0.09 * (1 - t) }))
-    plusOne(k, p, to.pos, target, Math.min(0.6, beat * 1.9))
-    k.at(0.2, () => { void k.award(p, to.pos.clone().add(V(0, 0.3, 0)), 1) })
+    void k.award(p, to.pos.clone().add(V(0, 0.3, 0)), 1)
   }))
   k.numbers(line.value)
-  const win = winnerOf(line), [a, b] = line.points
+  const [a, b] = line.points
   await k.wait(0.1)
   k.verdict(win, a && b ? `*${a}* für ${k.whom(0)}, *${b}* für ${k.whom(1)}` : k.pointText(a ? 0 : 1, a || b))
-  await k.wait(0.55)
-}
-function plusOne(k: Kit, p: Player, at: THREE.Vector3, target: Parameters<Kit['facing']>[0], dur: number) {
-  if (k.fast) return
-  const g = word('+1', metal(p === 0 ? 'gold' : 'rot', 1.25), metal('messing')); k.set.add(g)
-  const m = new THREE.Matrix4().lookAt(target.pos, target.look, V(0, 1, 0)); g.quaternion.setFromRotationMatrix(m)
-  void k.track(k.tween(dur, (t) => { const up = outCubic(t); g.position.copy(at).add(V(0, 0.55 + up * 0.75, -0.35)); g.scale.setScalar(0.62 * outBack(clamp(t * 4)) * (1 - inCubic(clamp((t - 0.6) / 0.4)))) }).then(() => { g.removeFromParent() }))
+  await k.wait(0.5)
 }
 
 // ---------- Varianten ----------
 /** Karten einer Seite treten in einer Reihe an, danach das Ergebnis */
 async function parade(k: Kit, line: ScoreLine, title: string, sub: string, done: (p: Player) => string) {
-  const wide = k.wide, C = V(0, 1.9, 0), shot = () => k.frame(C, wide ? 5.6 : 4.2, 3.2, 10), target = shot(), rows = BOTH.filter((p) => line.cards[p].length)
-  liftBalance(k); void k.clearStage([], { dur: 0.34 })
-  void k.track(k.announce(title, sub)); void k.ride(shot, 0.55); k.numbers([0, 0])
+  const { wide, ui } = k, stand = k.stand(0, ui.foot - 30, 0, (ui.foot - ui.top) / 3.2), rows = BOTH.filter((p) => line.cards[p].length), room0 = (k.w * (wide ? 0.42 : 0.94)) / (stand.size * k.board.px(stand.base))
+  foldBalance(k); void k.clearStage([], { dur: 0.32 })
+  void k.announce(title, sub, NIGHT); k.numbers([0, 0])
   await k.wait(0.36)
   await Promise.all(rows.map((p) => {
-    const cards = k.cardsOf(line.cards[p]), n = cards.length, two = rows.length > 1, room = two ? (wide ? 2.4 : 1.7) : wide ? 4.8 : 3.4, size = two ? (wide ? 0.8 : 0.6) : wide ? 1.25 : 1.05
-    const dx = n > 1 ? Math.min(size * 1.06, (room - size) / (n - 1)) : 0, x0 = two ? sideOf(p) * (wide ? 1.5 : 1.08) : 0
+    const cards = k.cardsOf(line.cards[p]), n = cards.length, two = rows.length > 1, room = two ? room0 * 0.48 : room0, size = two ? (wide ? 0.9 : 0.66) : wide ? 1.4 : 1.15
+    const dx = n > 1 ? Math.min(size * 1.06, (room - size) / (n - 1)) : 0, x0 = two ? sideOf(p) * room0 * 0.26 : 0
     return Promise.all(cards.map((c, i) => {
       const u = i - (n - 1) / 2, a = n > 1 ? (u / n) * 0.3 : 0
-      k.fresh(c, k.facing(target, C, x0 + sideOf(p) * 5, 1.5, 0.6, { roll: -1.2, scale: size }), UP)
-      return k.go(c, k.facing(target, C, x0 + u * dx, -Math.abs(u) * 0.05, i * 0.02, { roll: -a, scale: size }), { delay: i * 0.095, dur: 0.3, ease: outBack, spin: sideOf(p) }).then(() => {
-        k.sfx('countTick', { rate: tone(i + 2) }); k.sfx('coin', { rate: 0.9 + i * 0.05, gain: 0.7 }); k.counters[p].set(Math.min(i + 1, line.value[p]), 0.3)
-        void k.track(k.tween(0.4, (t) => { c.u.uGold.value = lerp(1.8, 0.4, t) }))
+      k.fresh(c, stand.facing(x0 + sideOf(p) * 5, 2.6, 0.6, { roll: -1.2, scale: size }))
+      return k.go(c, stand.facing(x0 + u * dx, 1.3 - Math.abs(u) * 0.05, i * 0.03, { roll: -a, scale: size }), { delay: i * 0.095, dur: 0.3, ease: outBack }).then(() => {
+        k.sfx('countTick', { rate: tone(i + 2) }); k.sfx('coin', { rate: 0.9 + i * 0.05, gain: 0.7 }); k.counters[p].set(Math.min(i + 1, line.value[p]), 0.24)
       })
     }))
   }))
   k.numbers(line.value)
-  const win = winnerOf(line), w = win ?? rows[0] ?? 0
-  k.spray({ at: C.clone().add(V(0, -0.2, -0.1)), kind: 'spark', color: k.sparks(w), count: 70, speed: [2, 5], spread: 0.95, gravity: 4, size: [0.05, 0.15], life: [0.4, 0.9], area: V(1, 0.5, 0) })
-  k.hitAt(V(), 0.45, { shake: 0.24, veins: 0.6 }); k.light(C.clone().add(V(0, 1.5, 2.6)), TINT[w], 4, 0.8)
-  if (win !== null) { k.verdict(win, done(win)); await k.wait(0.2) } else k.verdict(null, '*Pari!* Kein Punkt')
-  const paid = BOTH.filter((p) => line.points[p])
-  for (const p of paid) void k.award(p, C.clone().add(V(paid.length > 1 ? sideOf(p) * 1.1 : 0, 0.4, 0.4)), line.points[p], Math.min(0.12, 0.7 / line.points[p]))
-  await k.wait(paid.length ? 0.6 : 0.5)
+  const win = winnerOf(line), paid = BOTH.filter((p) => line.points[p])
+  await k.wait(0.12); k.hitAt(V(), 0.45, 0.24)
+  if (win !== null) { k.pow(stand.facing(rows.length > 1 ? sideOf(win) * room0 * 0.26 : 0, 1.3, -0.3), stand.size * 1.6); k.verdict(win, done(win)); await k.wait(0.2) } else k.verdict(null, '*Pari!* Kein Punkt')
+  for (const p of paid) void k.award(p, stand.at(paid.length > 1 ? sideOf(p) * 1.1 : 0, 1.6, 0.6), line.points[p], Math.min(0.12, 0.7 / line.points[p]))
+  await k.wait(paid.length ? 0.75 : 0.5)
 }
-export const napola: Act = (k, line) => (line.value[0] || line.value[1] ? parade(k, line, 'NAPOLA', 'Ori in Folge ab dem Ass', (p) => `Lückenlose Folge: ${k.pointText(p, line.points[p])}`) : Promise.resolve())
-export const reBello: Act = (k, line) => (line.value[0] || line.value[1] ? (k.at(0.62, () => k.sfx('royal', { gain: 0.8 })), parade(k, line, 'RE BELLO', 'Der König der Ori', (p) => k.pointText(p, line.points[p]))) : Promise.resolve())
-/** Unbekannte Zeile: Name und Zahlen genügen */
-export const anyLine: Act = (k, line) => parade(k, line, String(line.key).replace(/([A-Z])/g, ' $1').toUpperCase().slice(0, 14), '', (p) => k.pointText(p, line.points[p]))
+export const napola: Act = (k, line) => (line.value[0] || line.value[1] ? parade(k, line, 'Napola', 'Ori in Folge ab dem Ass', (p) => `Lückenlose Folge: ${k.pointText(p, line.points[p])}`) : Promise.resolve())
+export const reBello: Act = (k, line) => (line.value[0] || line.value[1] ? (k.at(0.62, () => k.sfx('royal', { gain: 0.8 })), parade(k, line, 'Re Bello', 'Der König der Ori', (p) => k.pointText(p, line.points[p]))) : Promise.resolve())

@@ -81,7 +81,7 @@ export class Post {
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, clock: Clock, q: Quality) {
     this.clock = clock
     this.camera = camera
-    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.level === 'low' ? 2 : 4 })
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.level === 'high' ? 4 : 2 })
     this.composer = new EffectComposer(renderer, rt)
     this.composer.addPass(new RenderPass(scene, camera))
     if (q.bloom) {
@@ -101,7 +101,8 @@ export class Post {
     this.size.set(w, h)
     this.composer.setPixelRatio(ratio)
     this.composer.setSize(w, h)
-    this.bloom?.setSize(w * ratio * 0.5, h * ratio * 0.5)
+    // Das Glühen ist ohnehin weich: Auf sehr feinen Bildschirmen reicht dafür die Auflösung eines normalen
+    const soft = Math.min(ratio, 2) * 0.5; this.bloom?.setSize(w * soft, h * soft)
     this.u.uAspect.value = w / h
   }
   render(dt: number) { this.u.uTime.value = this.clock.time % 100; this.composer.render(dt) }

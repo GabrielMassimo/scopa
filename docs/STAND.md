@@ -1,26 +1,30 @@
-# Stand der Arbeit (26.12., vormittags)
+# Stand der Arbeit (26.12., nachmittags, Fassung 2)
 
 Spielbar: Menü, ganze Partien gegen drei Gegner, alle Animationen, Auszählung, Klang, App-Fassung (PWA).
-Starten zum Weiterbauen: `npx vite --port 5183`, dann http://localhost:5183
+Starten zum Weiterbauen: `npx vite --port 5183`, dann http://localhost:5183. Was wohin gehört und warum es so aussieht: `docs/BAUPLAN.md`.
 
 ## Online
 https://gabrielmassimo.github.io/scopa/ über GitHub Pages. Jeder Push auf `main` baut und stellt neu online (`.github/workflows/deploy.yml`).
 Git-Autor ist die anonyme noreply-Adresse von GitHub, nur in diesem Projekt eingestellt.
 
-## Fertig
-- Regeln, Wertung und Computergegner, gegen eine zweite Fassung geprüft
-- Prüfrunde über iPhone/Safari, Auszählung, Bedienung, Ablauf und Animationen, Funde behoben
-- Klang gebaut, gemessen und mit den Animationen abgeglichen, aber noch von niemandem angehört (`lab/klang.html`)
-- Leistung geprüft und verbessert: Karten, Raum und Effekte laden gleichzeitig, alle Grafikprogramme entstehen hinter dem Ladebild (`warmUp`), verdeckte Karten im Stapel werden nur teilweise gezeichnet (`Director.cover`), Schatten im Stillstand nur jedes dritte Bild, Pause mit fünf Bildern je Sekunde
+## Fassung 2
+- Gemaltes Café (`src/assets/salon`, `src/stage/salon`) mit gemaltem Gegner und fünf Mienen je Person: Nino, Zia Rosalia, Nonno Turi. Die Blickrichtung der Kamera bleibt fest, sie rückt nur parallel heran
+- Gewöhnliche Karten ruhig (`src/fx/lay`, `capture.ts`, `deal.ts`), Aufwand nur bei Settebello, Scopa, Auszählung und Partieende
+- Oberfläche „Druckwerkstatt" (`src/ui/print` ist der Baukasten, `lab/druck.html` zeigt alle Teile). Schriften: Rakkas, League Gothic, Rokkitt
+- Du stehst überall links, der Gegner rechts (Kellnerblock, Il conto, Auszählung)
+
+## Gut zu wissen
+- Neuer Effekt mit eigenem Material? In `warmUp` (`src/app/setup.ts`) vorab anlegen und einmal zeichnen, wenn er Schatten wirft, sonst stockt sein erster Auftritt
+- Karten im Dunkeln werden über `uTone` aufgehellt. Metall verträgt das nicht, deshalb nimmt `material.ts` den Glanz der Münzen dann zurück
 - Zwei Kartensätze: groß (640 breit, nur Stufe „high") und `src/assets/cards/klein` (448). Nach Änderungen an den Karten `node scripts/small-cards.mjs` laufen lassen
-- Neuer Effekt mit eigenem Material? In `warmUp` vorab anlegen, sonst stockt sein erster Auftritt
-- Gegner rechnet in Häppchen (`chooseMoveSoon`), Bilder laufen dabei weiter
+- Legt man neue Ordner für CSS an, muss der Entwicklungsserver neu starten, sonst findet er die Importe nicht
 - Gespeicherte Partie und Einstellungen werden beim Laden geprüft, Beschädigtes wird verworfen
 
 ## Offen
 1. Auf echtem iPhone prüfen: Bildrate, Ton, Installation
-2. Klang mit echten Ohren anhören
+2. Klang mit echten Ohren anhören (`lab/klang.html`)
 
 ## Zu entscheiden
 - Voreinstellung der Hausregeln: Primiera oder Re bello, Asso piglia tutto, Ziel 11 oder 21
 - Aufdruck auf dem Ori-Ass behalten oder entfernen
+- Online gegen Freunde spielen (bis vier Leute): bisher nur eine Idee

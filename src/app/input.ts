@@ -2,6 +2,9 @@ import * as THREE from 'three'
 import { CARD_H, CARD_W } from '../cards/geometry.ts'
 import type { CardView } from '../cards/card.ts'
 import { outBack, outCubic } from '../core/ease.ts'
+import { lerp } from '../core/util.ts'
+import { frame } from '../fx/lay/frame.ts'
+import { exposure } from '../fx/lay/motion.ts'
 import { takeOptions } from '../game/rules.ts'
 import { rankOf, suitOf, type CardId, type HandState, type Move } from '../game/types.ts'
 import { cardTitle } from '../ui/cardpic.ts'
@@ -12,7 +15,7 @@ export const cardName = (id: CardId) => cardTitle(suitOf(id), rankOf(id))
 const list = (ids: CardId[]) => ids.map((id) => rankOf(id)).sort((a, b) => a - b).join(' + ')
 
 /**
- * Handkarte wählen und spielen: antippen hebt sie an und zeigt, was sie nimmt. Nochmal tippen, eine der leuchtenden
+ * Handkarte wählen und spielen: antippen hebt sie an und zeigt, was sie nimmt. Nochmal tippen, eine der umrandeten
  * Tischkarten antippen oder die Karte hinaufziehen spielt sie. Bei mehreren Möglichkeiten wählt man erst die Karten auf
  * dem Tisch oder das Feld darunter. Ein Tipp daneben spielt nie.
  */
@@ -26,6 +29,9 @@ export class Input {
   private sel: number | null = null
   private opts: CardId[][] = []
   private opt = 0
+  /** Angehobene Tischkarten, und wer die Helligkeit einer Karte gerade führt */
+  private raised = new Set<CardId>()
+  private shades = new Map<CardView, symbol>()
   private drag: { i: number; id: number; x: number; y: number; lx: number; ly: number; moved: boolean; was: boolean; vy: number } | null = null
   constructor(dir: Director, ui: Ui) {
     this.dir = dir; this.ui = ui
@@ -68,23 +74,38 @@ export class Input {
   }
   /** Das schon gewählte Feld nochmal antippen spielt */
   private pickOption(i: number) { if (i === this.opt) { this.play(); return } this.opt = i; this.dir.fx.audio.play('uiTap'); this.look(); this.report() }
-  /** Handkarte anheben, nehmbare Karten leuchten lassen */
+  /** Handkarte deutlich anheben. Was sie nimmt, hebt sich leicht und bekommt einen roten Rand, was auch ginge, einen ockerfarbenen. Der Rest tritt zurück. */
   private look() {
     const L = this.dir.fx.layout, cards = this.cards
     cards.forEach((c, i) => {
-      if (this.drag?.moved && this.drag.i === i) return
       const p = L.hand(0, cards.length, i)
-      if (i === this.sel) { p.pos.y += 0.35; p.pos.z -= 0.5; p.scale *= 1.05 }
+      // Im Querformat liegen Hand und Tisch dicht beieinander, dort weichen lieber die anderen nach unten aus
+      if (i === this.sel) { p.pos.y += lerp(0.5, 0.3, L.wide); p.pos.z -= lerp(0.55, 0, L.wide); p.scale *= 1.07 } else if (this.sel !== null) p.pos.z += lerp(0.06, 0.2, L.wide)
+      this.shade(c, this.sel === null || i === this.sel ? 1 : 0.84)
+      if (this.drag?.moved && this.drag.i === i) return
       void c.fly(p, { dur: 0.22, ease: i === this.sel ? outBack : outCubic })
     })
     const chosen = new Set(this.opts[this.opt] ?? []), maybe = new Set(this.opts.flat())
-    for (const id of this.dir.table) {
-      const c = this.dir.card(id), u = c.u
-      if (chosen.has(id)) u.uRim.value.setRGB(0.95, 0.56, 0.13); else if (maybe.has(id)) u.uRim.value.setRGB(0.2, 0.13, 0.045); else u.uRim.value.setRGB(0, 0, 0)
-      u.uTone.value = this.sel !== null && this.opts.length > 0 && !maybe.has(id) ? 0.55 : 1
-    }
+    this.mark(chosen, maybe, this.sel !== null && this.opts.length > 0 ? 0.72 : 1)
   }
-  private clearLook() { for (const id of this.dir.table) { const u = this.dir.card(id).u; u.uRim.value.setRGB(0, 0, 0); u.uTone.value = 1 } }
+  private mark(chosen: Set<CardId>, maybe: Set<CardId>, others: number) {
+    const { fx, table } = this.dir, poses = fx.layout.table(table), far = Math.min(...poses.map((p) => p.pos.z)), near = Math.max(...poses.map((p) => p.pos.z))
+    table.forEach((id, i) => {
+      // Bei zwei Reihen bleibt die hintere liegen, sonst stieße sie durch die Handkarten des Gegners
+      const c = this.dir.card(id), p = poses[i]!, up = near - far > 1 && p.pos.z - far < 0.5 ? 0 : chosen.has(id) ? 0.24 : maybe.has(id) ? 0.1 : 0
+      frame(fx, c, chosen.has(id) ? 'nimmt' : maybe.has(id) ? 'geht' : null)
+      p.pos.y += up; this.shade(c, maybe.has(id) ? exposure(fx, p.pos) * 0.97 : others)
+      if (!up && !this.raised.has(id)) return
+      if (up) this.raised.add(id); else this.raised.delete(id)
+      void c.fly(p, { dur: 0.2, ease: up ? outBack : outCubic })
+    })
+  }
+  private shade(c: CardView, to: number) {
+    const { clock } = this.dir.fx, u = c.u.uTone, from = u.value, own = this.shades.get(c) ?? Symbol('ton')
+    this.shades.set(c, own); clock.cancel(own)
+    if (from !== to) void clock.tween(0.18, (t) => { u.value = lerp(from, to, t) }, outCubic, { owner: own })
+  }
+  private clearLook() { for (const c of this.cards) this.shade(c, 1); this.mark(new Set(), new Set(), 1) }
   private report() {
     const s = this.state; if (!s) return
     this.ui.hand(s.hands[0].map((id, i) => {
@@ -92,7 +113,7 @@ export class Input {
       return { id, selected: i === this.sel, label: `${cardName(id)}, ${o.length ? `nimmt ${o.map(list).join(' oder ')}` : 'ablegen'}` }
     }), (i) => (i === this.sel ? this.play() : this.select(i)))
     this.ui.options(this.opts.length > 1 ? this.opts.map((o, i) => ({ cards: o, label: o.map(cardName).join(' und '), selected: i === this.opt })) : [], (i) => this.pickOption(i))
-    this.ui.hint(this.sel === null ? 'Du bist dran' : this.opts.length > 1 ? 'Auswählen, dann nochmal tippen' : this.opts.length ? 'Nochmal tippen: nehmen' : 'Nochmal tippen: ablegen')
+    this.ui.hint(this.sel === null ? 'Du bist dran' : this.opts.length ? 'Nochmal tippen: nehmen' : 'Nochmal tippen: ablegen')
   }
   private play() {
     const s = this.state, done = this.done; if (!s || !done || this.sel === null) return
@@ -155,7 +176,7 @@ export class Input {
   private pickAtTable(x: number, y: number) { const keep = this.dir.hands[0]; this.dir.hands[0] = []; try { return this.pickAt(x, y) } finally { this.dir.hands[0] = keep } }
   private cancel = () => { const c = this.drag && this.cards[this.drag.i]; if (c) { c.bend(0); c.u.uTwist.value = 0 } this.drag = null; if (this.state) this.look() }
   private key = (e: KeyboardEvent) => {
-    if (!this.state || e.altKey || e.ctrlKey || e.metaKey || (e.target instanceof HTMLElement && e.target.closest('button, input, select, [role=dialog]'))) return
+    if (!this.state || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey || (e.target instanceof HTMLElement && e.target.closest('button, input, select, [role=dialog]'))) return
     const n = this.state.hands[0].length
     if (/^[1-3]$/.test(e.key) && Number(e.key) <= n) { const i = Number(e.key) - 1; if (i === this.sel) this.play(); else this.select(i) }
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') this.select(((this.sel ?? (e.key === 'ArrowRight' ? -1 : n)) + (e.key === 'ArrowRight' ? 1 : -1) + n) % n)

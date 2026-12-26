@@ -1,0 +1,59 @@
+/* Startbildschirm (src/ui/menu.ts): gedruckte Dinge auf dem Marmortisch, alles unterhalb der Tischkante bei 47 % der Höhe */
+.start { position: absolute; inset: 0; container: start / size; overflow: hidden; overflow: clip; color: var(--tusche); visibility: hidden; pointer-events: none; transition: visibility 0s linear 0.32s; }
+.start[data-da] { visibility: visible; pointer-events: auto; transition: none; }
+/* --e ist ein Bildpunkt des Entwurfs (402 breit, 416 unter der Tischkante). Alle Maße hängen daran, nur kleine Schrift bleibt bei 15 px stehen.
+   --b gilt für Breiten: Auf kurzen Bildschirmen bleibt neben der Schrift mehr Luft */
+.auslage { --b: min(1.4px, (100cqw - var(--l) - var(--r)) / 402); --e: min(var(--b), (53cqh - var(--u) - 14px) / 416); position: absolute; inset: 47cqh 0 auto; --luft: clamp(8px, (53cqh - var(--u) - 416 * var(--e)) * 0.3, 14px); height: min(53cqh, 416 * var(--e) + 2px + var(--luft) + var(--u)); padding: var(--luft) var(--r) calc(var(--u) + 2px) var(--l); display: flex; flex-direction: column; align-items: center; justify-content: space-between; translate: 0 110%; transition: translate 0.3s cubic-bezier(0.5, 0, 0.9, 0.5); }
+.start[data-da] .auslage { translate: 0 0; transition: translate 0.6s cubic-bezier(0.15, 0.7, 0.25, 1) 0.1s, opacity 0.2s; }
+/* Liegt ein Blatt auf dem Tisch, räumen die anderen Dinge ihm den Platz */
+.start:has(~ dialog[open]) .auslage { opacity: 0; }
+
+/* Kartenschachtel, auf der Seite die Bilanz, solange Platz ist. --p: ihr Maß */
+.schachtel { --p: calc(1.17 * var(--e)); flex: none; width: calc(240 * var(--p)); height: calc(100 * var(--p)); margin-left: calc(-4 * var(--p)); --dreh: -2.6deg; --hub-x: calc(5 * var(--p)); --hub-y: calc(6 * var(--p)); }
+.schachtel h1 { position: absolute; left: calc(12 * var(--p)); top: calc(-0.5 * var(--p)); width: calc(217 * var(--p)); }
+.schachtel p { position: absolute; left: 0; right: 0; bottom: 0; height: 20%; display: grid; place-items: center; font: 400 max(15px, calc(17 * var(--p)))/1 var(--lettern); letter-spacing: 0.02em; white-space: nowrap; color: var(--tusche); }
+
+/* Zündholzschachteln: Die gewählte ist größer und ihre Lade steht offen */
+.gegner { border: 0; padding: calc(33 * var(--e)) 0 0; margin-left: calc(-14 * var(--e)); min-width: 0; display: flex; align-items: flex-end; justify-content: center; gap: calc(14 * var(--b)); }
+.holz { flex: none; left: 0; --hub-x: calc(3 * var(--e)); --hub-y: calc(4 * var(--e)); transform-origin: 50% 90%; width: calc(112 * var(--b)); height: calc(80 * var(--e)); cursor: pointer; transition: translate 0.09s ease-out, scale 0.16s ease-out, left 0.16s ease-out; }
+.holz.mittel { width: calc(86 * var(--b)); height: max(82px, calc(99 * var(--e))); }
+.holz.leicht { --dreh: 2.4deg; } .holz.mittel { --dreh: -2deg; } .holz.schwer { --dreh: 1.4deg; }
+.holz:has(:checked) { scale: 1.12; z-index: 2; } .gegner:has(.leicht :checked) > :not(.leicht) { left: calc(20 * var(--b)); } .gegner:has(.mittel :checked) > .leicht { left: calc(-5 * var(--b)); } .gegner:has(:is(.mittel, .schwer) :checked) > .schwer { left: calc(6 * var(--b)); }
+.holz :is(b, small) { position: absolute; white-space: nowrap; } .holz b { font: 400 max(15px, calc(18 * var(--e)))/0.86 var(--schild); } .holz small { font: 700 max(15px, calc(15 * var(--e)))/1 var(--klein); letter-spacing: -0.02em; }
+.leicht b { left: 7%; top: 15%; font-size: max(15px, calc(21 * var(--e))); } .leicht small { left: 7%; top: 44%; }
+.mittel b { left: 0; right: 0; top: 57.5%; text-align: center; line-height: 1; font-size: max(15px, calc(16.5 * var(--e))); } .mittel small { left: 0; right: 0; bottom: 12.5%; text-align: center; }
+.schwer b { left: 50.5%; top: 13%; width: min-content; white-space: normal; } .schwer small { left: 50.5%; top: 54%; }
+.lade { animation: lade 0.2s ease-out; } .lade.hoch { animation-name: lade-hoch; }
+@keyframes lade { from { transform: translateX(-16px); } } @keyframes lade-hoch { from { transform: translateY(16px); } }
+.satz { min-height: 1em; font: 700 max(15px, calc(17 * var(--e)))/1 var(--klein); text-align: center; white-space: nowrap; }
+
+/* Wertmarke mit rotem Abschnitt, daneben die Steuermarke für eine neue Partie. Über den Wörtern darunter, damit der abgerissene Abschnitt vor ihnen fällt */
+.haupt { position: relative; z-index: 3; display: flex; align-items: center; justify-content: center; gap: calc(12 * var(--e)); }
+.marke { display: flex; flex-direction: row-reverse; height: max(46px, calc(63 * var(--e))); rotate: -1.5deg; }
+.marke .stand { flex: none; width: calc(60 * var(--b)); display: grid; place-content: center; justify-items: center; font: 400 calc(28 * var(--e))/0.8 var(--schild); word-spacing: -0.1em; white-space: nowrap; }
+/* Zweistellige Stände bekommen mehr Papier, dafür rückt der rote Abschnitt zusammen */
+.marke .stand:is([data-ziffern='3'], [data-ziffern='4']) { width: calc(80 * var(--b)); font-size: calc(26 * var(--e)); } .marke .abschnitt:has(+ [data-ziffern='3'], + [data-ziffern='4']) { width: calc(155 * var(--b)); }
+.marke .stand small { font: 700 max(15px, calc(16 * var(--e)))/1 var(--klein); }
+.marke .abschnitt { z-index: 1; width: calc(172 * var(--b)); padding: calc(6 * var(--e)) 0 0 calc(13 * var(--e)); text-align: left; white-space: nowrap; }
+.marke b { display: block; margin-bottom: calc(3.5 * var(--e)); font: 400 calc(36 * var(--e))/0.9 var(--lettern); } .marke .abschnitt small, .steuer small { display: block; font: 700 max(15px, calc(16 * var(--e)))/1 var(--klein); }
+.marke:last-child .abschnitt { width: calc(236 * var(--b)); } .marke:last-child b { font-size: calc(38 * var(--e)); }
+.steuer { width: calc(126 * var(--b)); height: max(45px, calc(62 * var(--e))); --dreh: 2.2deg; text-align: center; white-space: nowrap; } .steuer b { display: block; font: 400 calc(25 * var(--e))/1 var(--lettern); } .steuer small { letter-spacing: -0.01em; }
+
+/* Auf den Marmor gemalte Wörter */
+.verweise { display: flex; justify-content: center; gap: calc(10 * var(--e)); } .verweise .strich { stroke: var(--petrol); }
+.verweise button { min-width: 48px; height: max(44px, calc(44 * var(--e))); padding: 0 calc(9 * var(--e)); font: 400 max(20px, calc(25 * var(--e)))/1 var(--lettern); letter-spacing: 0.01em; }
+
+@container start (max-height: 700px) { .satz { display: none; } .auslage { --e: min(var(--b), (53cqh - var(--u) - 14px) / 388); } .gegner { padding-top: calc(28 * var(--e)); } .mittel b { top: 55%; } }
+@container start (max-height: 590px) and (max-aspect-ratio: 1/1) { .schachtel { --p: calc(0.9 * var(--e)); } .schachtel p { display: none; } .auslage { --luft: 6px; --e: min(var(--b), (53cqh - var(--u) - 14px) / 372); } }
+
+/* Querformat: links Schachtel und Wörter, rechts Gegner und Wertmarke. Die Tischkante fällt zu den Seiten ab */
+@container start (min-aspect-ratio: 1/1) {
+  .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.43 / 374, (53cqh - var(--u) - 34px) / 246); --e: var(--b); height: 53cqh; padding-top: 9px; display: grid; grid: 'pack leute' auto 'pack satz' auto 'mehr haupt' auto / 1fr auto; align-content: space-evenly; justify-items: center; padding-inline: calc(var(--l) + 3cqw) calc(var(--r) + 5cqw); }
+  .schachtel { grid-area: pack; --p: calc(1.28 * var(--e)); margin: 0; align-self: center; }
+  .gegner { grid-area: leute; margin: 0; padding-top: calc(27 * var(--e)); } .holz.leicht { margin-bottom: calc(5 * var(--e)); } .holz.schwer { margin-bottom: calc(-6 * var(--e)); --dreh: 2.8deg; } .satz { grid-area: satz; margin-top: calc(12 * var(--e)); } .haupt { grid-area: haupt; margin: calc(12 * var(--e)) 0 0 calc(-26 * var(--e)); } .verweise { grid-area: mehr; align-self: end; margin: 0 0 0 5cqw; }
+}
+/* Sehr flach (Telefon quer mit Browserleisten): Die Espressotasse reicht weiter herein */
+@container start (min-aspect-ratio: 5/2) { .verweise { margin-left: 9cqw; } }
+@container start (min-aspect-ratio: 1/1) and (max-height: 700px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.46 / 374); --e: min(var(--b), (53cqh - var(--u) - 24px) / 184); padding-top: 13px; } .schachtel { --p: calc(1.16 * var(--e)); margin-top: calc(9 * var(--e)); } .gegner { padding-top: calc(26 * var(--e)); } .haupt { margin-top: calc(10 * var(--e)); } }
+/* Kleines Telefon quer: Die Namen brauchen die Breite */
+@container start (min-aspect-ratio: 1/1) and (max-width: 740px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.505 / 374); padding-inline: 2cqw 4cqw; } .schachtel { --p: calc(1.04 * var(--e)); } .verweise { margin-left: 7cqw; gap: 3px; } .verweise button { padding: 0 5px; } .haupt { margin-left: calc(-14 * var(--e)); } }

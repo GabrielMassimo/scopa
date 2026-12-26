@@ -15,7 +15,7 @@ export default defineConfig({
       manifest: {
         // Keine eigene Kennung: Dann gilt die Adresse samt Unterordner, und andere Apps unter derselben Domain bleiben getrennt
         name: 'Scopa', short_name: 'Scopa', description: 'Scopa mit sizilianischen Karten', lang: 'de', dir: 'ltr', categories: ['games'],
-        start_url: './', scope: './', display: 'standalone', orientation: 'any', background_color: '#0C0F14', theme_color: '#0C0F14',
+        start_url: './', scope: './', display: 'standalone', orientation: 'any', background_color: '#160A05', theme_color: '#160A05',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
@@ -24,13 +24,13 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,json}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,json,txt}'],
         // Den großen Kartensatz braucht nur der Rechner: Er wird beim Spielen gespeichert, ohne Netz springt sonst der kleine ein
         globIgnores: ['**/node_modules/**', 'assets/{coppe,spade,bastoni,back}-*.webp', 'assets/ori-{1,2,3,4,5,6,8,9,10}-*.webp'],
         runtimeCaching: [{ urlPattern: /\/assets\/(?:ori|coppe|spade|bastoni|back)-[^/]+\.webp$/, handler: 'CacheFirst', options: { cacheName: 'karten-gross', expiration: { maxEntries: 90 } } }],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         clientsClaim: true, skipWaiting: true, cleanupOutdatedCaches: true,
-        navigateFallback: 'index.html',
+        navigateFallback: 'index.html', navigateFallbackDenylist: [/\.txt$/],
       },
     }),
   ],

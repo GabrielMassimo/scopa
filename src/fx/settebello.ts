@@ -1,207 +1,186 @@
 import * as THREE from 'three'
-import { inCubic, inOutCubic, inOutSine, inQuart, outCubic, outExpo } from '../core/ease.ts'
+import { inCubic, inOutCubic, inOutSine, inQuart, linear, outCubic, outExpo, outQuad } from '../core/ease.ts'
 import { clamp, lerp, reducedMotion, smooth } from '../core/util.ts'
 import { pose, type CardView, type Pose } from '../cards/card.ts'
 import { SETTEBELLO, type Player } from '../game/types.ts'
 import type { Fx, Take } from './context.ts'
-import { burst, hot, ring } from './particles.ts'
-import { GOLD as TRAIL, swarm } from './capture/flight.ts'
-import { hop } from './capture/parts.ts'
 import { kitOf } from './settebello/kit.ts'
-import { playSeven } from './settebello/seven.ts'
+import { dress, MELT_RATE, wind } from './settebello/seven.ts'
+import { expose, View } from './settebello/view.ts'
 
-const GOLD = '#ffb038', FLOOR = 0.02
-const floorAt = (p: THREE.Vector3) => new THREE.Vector3(p.x, FLOOR, p.z)
+// Das Settebello, die goldene Sieben. Nehmen: Stille, Erwartung, Schlag, Nachhall. Legen: ein einziger langer Atemzug.
 
-/** Alle anderen Karten treten zurück, solange die eine leuchtet. Liefert den Rückweg */
-function hush(fx: Fx, star: CardView, dur = 0.45, low = 0.28) {
-  const rest = fx.cards.filter((c) => c !== star).map((c) => ({ c, tone: c.u.uTone.value })), set = (k: number) => { for (const { c, tone } of rest) c.u.uTone.value = tone * k }
-  void fx.clock.tween(dur, (t) => set(1 - (1 - low) * t), undefined, { real: true })
-  return (back = 0.5) => fx.clock.tween(back, (t) => set(low + (1 - low) * t), undefined, { real: true }).then(() => set(1))
-}
-
-/** Nahe an der Lampe würde das Weiß der Karten ausbrennen: Ton nach Höhe zurücknehmen, solange sie fliegen */
-function shade(fx: Fx, cards: CardView[], power = 2.4, blend = 0) {
-  const top = fx.stage.lamp.position.y, start = fx.clock.time
-  const off = fx.clock.onTick((_, now) => { const w = blend ? clamp((now - start) / blend) : 1; for (const c of cards) c.u.uTone.value = lerp(1, Math.min(1, ((top - Math.max(0, c.root.position.y)) / top) ** power), w) })
-  return () => { off(); for (const c of cards) c.u.uTone.value = 1 }
-}
+const TAU = Math.PI * 2, REAL = { real: true }
+const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+const floorAt = (p: THREE.Vector3) => vec(p.x, 0.02, p.z)
 
 /** Vorab bauen und übersetzen, am besten beim Laden (warmUp), sonst geschieht es beim ersten Settebello */
 export function prepareSettebello(fx: Fx): void { kitOf(fx) }
 
-/** Große Einstellung: Karte schwebt frontal vor der Kamera über dem Tisch */
-function heroShot(fx: Fx, x: number, z: number) {
-  const wide = fx.layout.wide, pitch = THREE.MathUtils.degToRad(lerp(43, 36, wide)), fov = lerp(42, 34, wide), scale = lerp(1.25, 1.3, wide)
-  const dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch)), up = new THREE.Vector3(0, Math.cos(pitch), -Math.sin(pitch))
-  const half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), dist = Math.max(scale / 0.6 / (2 * half * fx.stage.rig.aspect), (scale * 1.62) / 0.6 / (2 * half))
-  const at = new THREE.Vector3(x, 2.35, z), look = at.clone().addScaledVector(up, lerp(-0.1, 0.2, wide))
-  const shot = (k = 1, side = 0) => ({ pos: look.clone().addScaledVector(dir, dist * k).add(new THREE.Vector3(side, 0, 0)), look: look.clone(), fov, roll: 0 })
-  return { card: { pos: at, quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 - pitch, 0, 0)), scale } as Pose, shot, up, dir }
+/** Hält Karten in jedem Bild richtig belichtet. `cap.max` über 1: Sie bleiben auch im dunklen Café hell */
+function lit(fx: Fx, cards: CardView[], cap = { max: 1 }) {
+  const off = fx.clock.onTick(() => { for (const c of cards) expose(fx, c, cap.max) })
+  return () => { off(); for (const c of cards) c.u.uTone.value = 1 }
 }
 
-/** Nur der Auftritt einer schon schwebenden goldenen 7: Münzen lösen sich, kreisen, stürzen zurück, Goldexplosion. Kurz etwa 1,6 s. Kamera, Raumlicht und Uhr bleiben unberührt. */
-export async function goldenSeven(fx: Fx, card: CardView, o: { short?: boolean } = {}): Promise<void> {
-  if (reducedMotion()) {
-    fx.audio.play('settebelloHit', { gain: 0.6 })
-    await fx.clock.tween(0.9, (t) => { card.u.uGold.value = 1.1 * Math.sin(Math.PI * t) }); card.u.uGold.value = 0
-    return
-  }
-  const show = playSeven(fx, card, { short: o.short, onBurst: () => {
-    const at = card.root.position.clone()
-    fx.audio.play('settebelloHit', { gain: o.short ? 0.8 : 1 })
-    fx.world.veins(floorAt(at), 0.8, 1.6)
-    void fx.light(at.add(new THREE.Vector3(0, 3, 1.6)), GOLD, 8, 0.65)
-  } })
-  // Die Münzen am Boden verschwinden schon, während die Karte zur Ruhe kommt
-  await Promise.all([show.clear, fx.clock.wait(o.short ? 1.32 : 1.95).then(() => kitOf(fx).rain.leave(null, 0.36))])
-}
-
-/** Die goldene 7 ungeschützt auf den Tisch legen: Licht dimmt, Herzschlag, sie schwebt schwer in die Mitte und setzt auf wie ein Tresor. */
-export async function laySettebello(fx: Fx, card: CardView, to: Pose, player: Player): Promise<void> {
-  const { clock, audio, world, stage } = fx, { rig, post } = stage
-  if (reducedMotion()) {
-    audio.play('settebelloRisk', { gain: 0.7 }); card.u.uGold.value = 0.5
-    await card.fly(to, { dur: 0.7, arc: 0.8, ease: inOutCubic }); audio.play('cardLand')
-    await clock.tween(0.5, (t) => { card.u.uGold.value = 0.5 * (1 - t) }); card.u.uGold.value = 0
-    return
-  }
-  const kit = kitOf(fx), { skin } = kit, side = player === 0 ? 1 : -1, wide = fx.layout.wide
-  card.halt()
-  const from = card.pose, home = rig.shot, tilt = 0.5
-  const high: Pose = { pos: new THREE.Vector3(to.pos.x * 0.75, 2.5, to.pos.z + 0.55), quat: pose(0, 0, 0, { pitch: tilt }).quat, scale: to.scale * 1.32 }
-  const way = new THREE.CatmullRomCurve3([from.pos, from.pos.clone().lerp(high.pos, 0.1).add(new THREE.Vector3(0, 0.75, 0.2 * side)), high.pos.clone().lerp(from.pos, 0.4).add(new THREE.Vector3(0, 0.6, 0)), high.pos])
-  skin.u.uMap.value = (card.mesh.material as unknown as THREE.MeshStandardMaterial[])[0]!.map; skin.u.uBend.value = card.u.uBend.value
-  skin.u.uHole.value.fill(0); skin.u.uLit.value.fill(0); skin.u.uHeat.value = 0; card.mesh.add(skin.mesh)
-
-  audio.play('settebelloRisk'); audio.play('heartbeat', { gain: 0.9, delay: 0.1 }); audio.play('heartbeat', { gain: 1.15, delay: 0.86, rate: 1.06 })
-  world.mood(0.2, 0.45); void post.dim(0.74, 0.5, to.pos, lerp(0.3, 0.44, wide)); const wake = hush(fx, card, 0.5, 0.5)
-  void fx.light(new THREE.Vector3(to.pos.x - 2.8, 4, to.pos.z + 0.4), '#ffdfb0', 9, 1.7, 9)
-  // Kamera beugt sich langsam vor, als hielte der ganze Tisch den Atem an
-  void rig.move({ pos: home.pos.clone().lerp(to.pos, 0.2), look: home.look.clone().lerp(to.pos, 0.45), fov: home.fov, roll: 0.012 * side }, 1.5, inOutSine)
-  const beat = (s: number, at: number) => { const k = s - at; return k < 0 ? 0 : Math.exp(-k * 7) * Math.min(1, k * 25) + 0.7 * (k > 0.25 ? Math.exp(-(k - 0.25) * 6) : 0) }
-  const q = new THREE.Quaternion(), qr = new THREE.Quaternion(), axis = new THREE.Vector3(0, 0, 1), T = 1.32
-  await clock.tween(T, (t) => {
-    const s = t * T, e = inOutSine(clamp(s / 1.15)), glow = Math.max(beat(s, 0.1), beat(s, 0.86))
-    way.getPoint(e, card.root.position)
-    card.root.position.y += 0.06 * smooth(1.08, 1.3, s) + Math.sin(s * 4) * 0.02
-    q.slerpQuaternions(from.quat, high.quat, smooth(0, 0.55, t)); card.root.quaternion.copy(q).multiply(qr.setFromAxisAngle(axis, Math.sin(s * 2.6) * 0.1 * (1 - t)))
-    card.root.scale.setScalar(lerp(from.scale, high.scale, e))
-    card.bend(-0.09 * Math.sin(Math.PI * t), 'long')
-    card.u.uGold.value = 0.18 * smooth(0, 0.3, s) + 0.8 * glow; const rim = 0.08 + 0.55 * glow; card.u.uRim.value.setRGB(rim, rim * 0.55, rim * 0.13)
-    // Glanz läuft über die Karte, danach glimmt Münze um Münze auf
-    skin.u.uSweep.value = -0.2 + 1.45 * clamp((s - 0.38) / 0.62); skin.u.uSheen.value = 1.1
-    for (let i = 0; i < 7; i++) { const k = s - 0.5 - i * 0.075; skin.u.uLit.value[i] = k < 0 ? 0 : 0.95 * Math.exp(-k * 3.6) * Math.min(1, k * 14) }
-  })
-  // Der Fall: kurz, schwer, ohne Federn
-  const top = card.pose
-  await clock.tween(0.15, (t) => { card.root.position.lerpVectors(top.pos, to.pos, t); card.root.quaternion.slerpQuaternions(top.quat, to.quat, Math.min(1, t * 1.15)); card.root.scale.setScalar(lerp(top.scale, to.scale, t)); card.bend(-0.3 * Math.sin(Math.PI * t)) }, inQuart)
-  card.set(to); card.bend(0)
-  const at = floorAt(to.pos)
-  audio.play('cardLand', { gain: 1.3, rate: 0.72 }); audio.play('stamp', { gain: 0.75, rate: 0.7 }); audio.play('coin', { gain: 0.5, rate: 0.6, delay: 0.03 })
-  world.jolt(at, 0.55); world.veins(at, 0.42, 1.4); rig.shake(0.34); void post.shock(at, 0.28, 0.5, 0.8)
-  const glowOff = fx.light(at.clone().add(new THREE.Vector3(-0.3 * side, 1.5, -2)), GOLD, 7, 0.75)
-  const dust = [
-    burst(fx, { at: at.clone().setY(0.05), kind: 'smoke', count: 34, color: '#b9a88c', intensity: 0.55, speed: [0.9, 2.3], dir: new THREE.Vector3(0, 0.12, 0), spread: 1, drag: 3.4, size: [0.25, 0.6], life: [0.45, 0.8], area: new THREE.Vector3(0.45, 0.01, 0.75) }),
-    burst(fx, { at: at.clone().setY(0.06), kind: 'spark', count: 26, color: [hot(GOLD, 1.8)], speed: [1.4, 3.4], dir: new THREE.Vector3(0, 0.35, 0), spread: 1, gravity: 7, drag: 1.5, size: [0.04, 0.09], life: [0.25, 0.5], area: new THREE.Vector3(0.45, 0.01, 0.75) }),
-    ring(fx, at, hot(GOLD, 1), { size: 1.9, dur: 0.5, width: 0.09, intensity: 0.8 }),
-  ]
-  // Hit-Stop, danach glimmt sie nach und das Café atmet auf
-  clock.scale = 0.06; await clock.wait(0.07, { real: true }); clock.scale = 1
-  world.mood(1, 0.6); void post.dim(0, 0.55); const back = Promise.all([rig.home(0.62), wake(0.55)])
-  await clock.tween(0.58, (t) => {
-    const k = (1 - t) ** 1.7; card.u.uGold.value = 0.85 * k; card.u.uRim.value.setRGB(0.6 * k, 0.33 * k, 0.08 * k)
-    skin.u.uSheen.value = 0; for (let i = 0; i < 7; i++) skin.u.uLit.value[i] = 0.5 * k
-  })
-  card.mesh.remove(skin.mesh); skin.u.uMap.value = null; card.calm(); card.set(to)
-  await Promise.all([back, glowOff, ...dust])
-}
-
-/** Die goldene 7 nehmen, sie ist die gespielte Karte oder liegt unter den genommenen. */
+/** Die goldene 7 nehmen, sie ist die gespielte Karte oder liegt unter den genommenen. Der Schlag kommt 2,05 s nach Beginn, das Ende nach 3,6 s. */
 export async function takeSettebello(fx: Fx, take: Take): Promise<void> {
-  const { clock, audio, world, stage } = fx, { rig, post } = stage
-  const mine = take.card.id === SETTEBELLO, seven = mine ? take.card : take.taken.find((c) => c.id === SETTEBELLO)!, striker = take.card
+  const { clock, audio, world, stage, layout } = fx, { rig, post } = stage, { guest } = world, wide = layout.wide
+  const played = take.card.id === SETTEBELLO, seven = played ? take.card : take.taken.find((c) => c.id === SETTEBELLO)!, striker = take.card, all = [...take.taken, take.card]
   if (reducedMotion()) return calmTake(fx, take, seven)
-  kitOf(fx)
-  const target = (mine ? take.taken[0]! : seven).pose, side = take.player === 0 ? 1 : -1, loose: Promise<unknown>[] = []
+  const kit = kitOf(fx), side = take.player === 0 ? 1 : -1, target = (played ? take.taken[0]! : seven).pose, loose: Promise<unknown>[] = []
+  // Die Karte schwebt unter dem Gesicht des Gegners vor dem Tisch
+  const start = rig.shotFor('spiel'), near = rig.closer(start, lerp(1.12, 1.06, wide), lerp(0.36, 0.405, wide)), close = rig.closer(start, lerp(1.2, 1.09, wide), lerp(0.365, 0.43, wide))
+  const view = new View(near, rig.aspect), hero = view.card(0.5, lerp(0.6, 0.655, wide), 2.7, 0.5, lerp(0.42, 0.48, wide))
+  let bright = lit(fx, all)
+  const undress = dress(fx, seven)
 
-  // 1. Ausholen und zuschlagen
-  const hit: Pose = { pos: target.pos.clone().add(new THREE.Vector3(0.1, 0.03, 0.12)), quat: pose(0, 0, 0, { yaw: -0.13 * side }).quat, scale: target.scale }
-  const high: Pose = { pos: target.pos.clone().add(new THREE.Vector3(0.05, 2.1, 0.9 * side)), quat: pose(0, 0, 0, { pitch: -0.3, yaw: -0.1 * side }).quat, scale: target.scale * 1.12 }
-  audio.play('whoosh', { gain: 0.8, delay: 0.1 }); const bright = shade(fx, [striker])
-  await striker.fly(high, { dur: 0.27, ease: outCubic, bend: 0.25 })
-  await striker.fly(hit, { dur: 0.12, ease: inCubic, bend: -0.45 }); bright()
+  // Der Stich: kurz und trocken
+  const beside = played ? vec(0.08, 0.03, 0.1) : vec(0.3, 0.03, 0.42 * side).multiplyScalar(target.scale)
+  const hit: Pose = { pos: target.pos.clone().add(beside), quat: pose(0, 0, 0, { yaw: -0.1 * side }).quat, scale: target.scale }
+  const high: Pose = { pos: hit.pos.clone().add(vec(0, 1.7, 0.7 * side)), quat: pose(0, 0, 0, { pitch: -0.3 * side, yaw: -0.05 * side }).quat, scale: target.scale * 1.08 }
+  audio.play('cardSlide', { gain: 0.8 })
+  await striker.fly(high, { dur: 0.22, ease: outCubic, bend: 0.2, real: true })
+  await striker.fly(hit, { dur: 0.09, ease: inCubic, bend: -0.4, real: true })
+  audio.play('cardLand', { gain: 1.2, rate: 0.85 }); world.jolt(floorAt(hit.pos), 0.4); rig.shake(0.22)
 
-  // 2. Einschlag: Halt, dann Zeitlupe. Unter der Karte dringt Gold hervor
-  const at = floorAt(target.pos), hero = heroShot(fx, target.pos.x * 0.3, lerp(-0.1, -0.2, fx.layout.wide))
-  audio.play('cardLand', { gain: 1.2, rate: 0.85 }); audio.play('settebelloMelt')
-  world.jolt(at, 0.6); world.veins(at, 0.45, 1.3); rig.shake(0.42)
-  loose.push(post.shock(at, 0.42, 0.6, 0.9), ring(fx, at, hot(GOLD, 1), { size: 2.2, dur: 0.5, width: 0.1, intensity: 1.1 }),
-    burst(fx, { at: at.clone().setY(0.08), kind: 'spark', count: 46, color: [hot(GOLD, 0.8), hot('#ffc060', 0.7)], speed: [1.6, 4.6], dir: new THREE.Vector3(0, 0.5, 0), spread: 1, gravity: 7, drag: 1.2, size: [0.05, 0.12], life: [0.3, 0.7], area: new THREE.Vector3(0.5, 0.02, 0.8) }))
-  seven.u.uGold.value = 0.8; seven.u.uRim.value.setRGB(0.8, 0.43, 0.11); hop(fx, at, 1, [seven, striker])
-  clock.scale = 0.05; await clock.wait(0.09, { real: true }); clock.scale = 0.3
-  world.mood(0.12, 0.45); post.u.uDimAt.value.set(0.5, 0.53, lerp(0.42, 0.62, fx.layout.wide)); void post.dim(0.72, 0.5); const wake = hush(fx, seven)
-  void rig.move(hero.shot(1, -0.42 * side), 0.78, inOutCubic).then(() => rig.move(hero.shot(0.98, 0.3 * side), 1.5, inOutSine))
+  // a) Stille: Das Licht geht aus, alles hält an. Nur auf der Sieben bleibt eine Lampe
+  world.mood(0.13, 0.05); post.glow(0.1); guest.react('denkt', 1.9); audio.play('heartbeat', { gain: 1, delay: 0.1 })
+  bright(); bright = lit(fx, [seven], { max: 3.4 })
+  await clock.wait(0.06, REAL); clock.scale = 0.08
+  await clock.wait(0.14, REAL); loose.push(clock.slowTo(1, 0.4))
+  audio.play('settebelloMelt', { rate: MELT_RATE })
 
-  // 3. Aufsteigen: die goldene 7 schraubt sich empor, die andere Karte wird beiseite gestoßen
-  const low = seven.pose, turn = new THREE.Quaternion(), axis = new THREE.Vector3(0, 0, -1), bow = new THREE.Vector3()
-  seven.halt()
-  if (!mine) {
-    const s0 = striker.pose, rest: Pose = { ...low, quat: hit.quat }, kick = new THREE.Quaternion(), roll = new THREE.Vector3(0.35, 0, -1).normalize()
-    loose.push(clock.tween(0.62, (t) => {
-      striker.root.position.lerpVectors(s0.pos, rest.pos, t); striker.root.position.y += Math.sin(Math.PI * t) * 0.75; striker.root.position.x += Math.sin(Math.PI * t) * 0.9 * side
-      striker.root.quaternion.copy(rest.quat).multiply(kick.setFromAxisAngle(roll, Math.sin(Math.PI * t) * 0.9 * side))
-    }, outCubic, { real: true }).then(() => { striker.set(rest); audio.play('cardLand', { gain: 0.35, rate: 1.2 }) }))
-  }
-  loose.push(clock.wait(0.34, { real: true }).then(() => clock.slowTo(1, 0.35)))
-  // Lichter stehen hoch über der Karte, sonst spiegeln sie sich als Fleck im Blattgold
-  void fx.light(hero.card.pos.clone().addScaledVector(hero.dir, 2.2).addScaledVector(hero.up, 3.4), '#ffe4bc', 17, 2.4, 14)
-  await clock.tween(0.62, (t) => {
-    const e = inOutCubic(t)
-    seven.root.position.lerpVectors(low.pos, hero.card.pos, e).add(bow.set(0, 0, -Math.sin(Math.PI * t) * 0.35))
-    seven.root.quaternion.slerpQuaternions(low.quat, hero.card.quat, smooth(0.1, 0.85, t)).multiply(turn.setFromAxisAngle(axis, -Math.PI * 2 * (1 - outCubic(t))))
-    seven.root.scale.setScalar(lerp(low.scale, hero.card.scale, e))
-    const k = 1 - smooth(0.4, 1, t); seven.u.uGold.value = 0.3 + 0.4 * k; seven.u.uRim.value.setRGB(0.12 + 0.4 * k, 0.07 + 0.21 * k, 0.02 + 0.05 * k); seven.u.uTone.value = 1 - 0.25 * Math.sin(Math.PI * Math.min(1, t * 1.15))
-    seven.bend(0.35 * Math.sin(Math.PI * t))
-  }, undefined, { real: true })
-  seven.set(hero.card); seven.bend(0)
+  // Sie hebt sich langsam, die andere Karte gleitet beiseite
+  void rig.move(near, 1.5, inOutSine)
+  if (!played) void striker.fly({ ...low(target, side), quat: hit.quat }, { dur: 0.45, ease: outCubic, real: true })
+  const from = seven.pose; seven.halt()
+  loose.push(clock.tween(0.85, (t) => {
+    const e = inOutSine(t)
+    seven.root.position.lerpVectors(from.pos, hero.pos, e); seven.root.quaternion.slerpQuaternions(from.quat, hero.quat, smooth(0, 1, t)); seven.root.scale.setScalar(lerp(from.scale, hero.scale, e))
+  }, linear, REAL))
 
-  // 4. Der Auftritt mit den sieben Münzen, mittendrin die Explosion
-  const show = playSeven(fx, seven, { onBurst: () => {
-    const p = seven.root.position.clone(), under = floorAt(p)
-    audio.play('settebelloHit'); audio.play('coinShower', { gain: 0.7, delay: 0.32 })
-    void post.flash('#ff8a1a', 0.05, 0.25); void post.zoomBlur(p, 0.55, 0.42); void post.shock(p, 1.1, 0.85, 1.25); void post.aberration(0.7, 0.5)
-    world.veins(under, 1, 2.6); world.jolt(under, 0.95); rig.shake(0.6)
-    void fx.light(p.clone().addScaledVector(hero.dir, 2.3).addScaledVector(hero.up, 3.6), '#ffe6c2', 18, 1.15, 14)
-    // Während die Karte wieder sie selbst wird, geht das Licht im Café auf
-    loose.push(clock.wait(0.34).then(() => { world.mood(1, 0.8) }))
-    loose.push(ring(fx, under, hot(GOLD, 1), { size: 5.4, dur: 0.9, width: 0.1, intensity: 1.3, delay: 0.04 }),
-      fx.labels.pop('Settebello!', p.clone().addScaledVector(hero.up, seven.root.scale.x * lerp(1.06, 0.98, fx.layout.wide)).addScaledVector(hero.dir, 0.3), { kind: 'gold', dur: 0.62, rise: 0.12 }))
-    void rig.move(hero.shot(0.9, 0.1 * side), 0.4, outExpo)
-    clock.scale = 0.07
-    loose.push(clock.wait(0.08, { real: true }).then(() => { clock.scale = 0.45; return clock.slowTo(1, 0.4) }))
-  } })
-  loose.push(show.clear)
-  await show.settled
+  // b) Erwartung: Gold läuft im dunklen Marmor von den Rändern her zusammen, Münze um Münze löst sich
+  const rim = wide > 0.5 ? [vec(-4.4, 0, 1.6), vec(4.2, 0, -0.9), vec(3.2, 0, 2.6)] : [vec(-2.1, 0, -1.2), vec(2.1, 0, 0.7), vec(-1.5, 0, 3.2)]
+  rim.forEach((p, i) => { loose.push(clock.wait(0.45 + i * 0.2, REAL).then(() => world.veins(p, 0.62, 1.5))) })
+  const beat = await wind(fx, seven)
 
-  // 5. Alles in den Stapel, die Münzen strömen hinterher, Kamera heim
-  void post.dim(0, 0.6); loose.push(wake()); const home = rig.home(0.85)
+  // c) Schlag: Standbild wie ein Plakat, der Gegner sitzt vor den Strahlen
+  const size = hero.scale, at = hero.pos, px = view.tall(at) / size / (stage.height * stage.renderer.getPixelRatio()), { skin, poster, title, seven: coins } = kit
+  seven.set(hero); poster.place(view, at, size, rig.aspect, guest); poster.show(stage.scene)
+  audio.play('settebelloHit'); clock.scale = 1; world.mood(1, 0.02); guest.react(take.player === 0 ? 'schock' : 'freut', take.player === 0 ? 1.05 : 2.8)
+  title.place(stage.scene, new View(close, rig.aspect), lerp(0.84, 0.865, wide), lerp(0.9, 0.4, wide), rig.aspect); void post.shock(at, 0.35, 0.5, 1.3); rig.shake(0.62); void rig.move(close, 0.16, outExpo); world.jolt(floorAt(at), 1)
+  loose.push(clock.wait(0.03, REAL).then(() => { clock.scale = 0.05; return clock.wait(beat.stop, REAL) }).then(() => { clock.scale = 1 }))
+  coins.blast(at, size, view.right, view.up, view.out, wide)
+  const last = 1.55, gather = 1.12
+  let held = false
+  const after = clock.tween(last, (t) => {
+    const s = t * last, k = Math.max(0, s - beat.stop), swing = Math.exp(-5 * k) * Math.cos(k * 19)
+    if (poster.shown) { const open = clamp((s - 0.5) / 0.3); poster.frame(s, px, open); if (open >= 1) poster.hide() }
+    title.frame(s, 0.98)
+    if (s < gather) coins.fall(s, beat.stop)
+    else { if (!held) { held = true; coins.hold() } coins.leave((s - gather) / (last - gather), pile) }
+    seven.mesh.scale.setScalar(1 + 0.13 * swing); seven.mesh.rotation.set(0.1 * swing, 0.03 * swing, 0); seven.mesh.position.y = 0; seven.bend(0.3 * swing)
+    skin.u.uSheen.value = -0.2 + 1.5 * clamp((s - 0.14) / 0.5)
+  }, linear, REAL)
   const pile = take.toPile.at(-1)!.pos.clone()
-  loose.push(clock.wait(0.12).then(() => kitOf(fx).rain.leave(pile, 0.62)))
-  const all = [...take.taken, take.card], flown = shade(fx, all, 1.6, 0.2)
-  await swarm(fx, all, take.toPile, { color: TRAIL, dur: 0.5 }); flown()
-  audio.play('coin', { gain: 0.7, rate: 0.8 })
-  await Promise.all([home, ...loose])
-  clock.scale = 1; post.u.uDimAt.value.set(0.5, 0.5, 0.35)
+
+  // d) Nachhall: Die Blende geht auf, das Licht ist wieder da, sieben Münzen fallen auf den Tisch
+  await clock.wait(0.5, REAL); bright(); bright = lit(fx, all)
+  const back = rig.home(0.85)
+  await clock.wait(0.32, REAL)
+  seven.u.uMelt.value = 0
+  if (take.player === 0) guest.react('aerger', 1.5)
+  await Promise.all(all.map(async (c, i) => {
+    const wait = 0.05 * (i / all.length)
+    await clock.wait(wait, REAL); await c.fly(take.toPile[i]!, { dur: 0.41 - wait, arc: 0.9, ease: inOutCubic, bend: -0.4, real: true })
+  }))
+  undress(); bright(); audio.play('cardLand', { gain: 0.9, rate: 0.9 }); world.jolt(pile, 0.2)
+  await after; seven.calm(); coins.hide(); title.hide(); post.glow(0.55)
+  await Promise.all([back, ...loose]); clock.scale = 1
+}
+/** Platz der schlagenden Karte, solange die Sieben schwebt: wo diese lag */
+const low = (target: Pose, side: number): Pose => ({ ...target, pos: target.pos.clone().add(vec(0.05, 0.01, 0.1 * side)) })
+
+/** Die goldene 7 ungeschützt auf den Tisch legen: Zeitlupe, sie dreht sich über dem Tisch, Herzschlag, eine Münze blitzt, sie liegt. Höchstens 2,2 s. */
+export async function laySettebello(fx: Fx, card: CardView, to: Pose, player: Player): Promise<void> {
+  const { clock, audio, world, stage, layout } = fx, { rig, post } = stage, { guest } = world, wide = layout.wide
+  if (reducedMotion()) {
+    audio.play('settebelloRisk', { gain: 0.7 }); await card.fly(to, { dur: 0.7, arc: 0.8, ease: inOutCubic }); audio.play('cardLand'); guest.react(player === 0 ? 'freut' : 'aerger', 1.6)
+    return
+  }
+  card.halt()
+  const { skin, seven, glint, ticks } = kitOf(fx), start = rig.shotFor('spiel'), near = rig.closer(start, lerp(1.15, 1.08, wide), lerp(0.355, 0.405, wide), to.pos.x * lerp(0.4, 0.15, wide)), view = new View(near, rig.aspect)
+  const from = card.pose, over = view.card(0.5 + to.pos.x * lerp(0.04, 0.03, wide), lerp(0.56, 0.62, wide), 2.4, 0.36, lerp(0.3, 0.4, wide)), axis = vec(0, 0, 1), q = new THREE.Quaternion(), spin = new THREE.Quaternion()
+  const cap = { max: 3.4 }, bright = lit(fx, [card], cap), undress = dress(fx, card), one = 2, HANG = 1.42
+  audio.play('settebelloRisk'); post.glow(0); guest.react('denkt', HANG + 0.3); audio.play('cardLift', { gain: 0.7 })
+  void rig.move(near, HANG, inOutSine)
+  // Herzschlag: Mit jedem Schlag sackt das Licht weg
+  const pulse = [0.08, 0.62, 1.16]
+  for (const [i, t] of pulse.entries()) void clock.wait(t, REAL).then(() => {
+    audio.play('heartbeat', { gain: 0.8 + i * 0.2 }); rig.shake(0.1); world.mood(0.04, 0.06); return clock.wait(0.1, REAL)
+  }).then(() => world.mood(0.2 - i * 0.03, 0.3))
+  glint.visible = false; stage.scene.add(glint)
+  let rung = false
+  await clock.tween(HANG, (t) => {
+    const s = t * HANG, e = outCubic(clamp(s / 0.95)), turn = 1 - outQuad(clamp(s / 1.08)), beat = pulse.reduce((a, p) => a + (s > p ? Math.exp(-(s - p) * 9) * Math.min(1, (s - p) * 40) : 0), 0)
+    card.root.position.lerpVectors(from.pos, over.pos, e); card.root.position.y += 0.35 * Math.sin(Math.PI * clamp(s / 0.95)) + 0.05 * smooth(1.1, HANG, s)
+    // Eine ganze Drehung um die lange Achse, immer langsamer: Bild, Rücken, Bild
+    q.slerpQuaternions(from.quat, over.quat, smooth(0, 0.4, t)).multiply(spin.setFromAxisAngle(axis, turn * TAU * (player === 0 ? 1 : 1.5)))
+    card.root.quaternion.copy(q); card.root.scale.setScalar(lerp(from.scale, over.scale, e) * (1 + 0.035 * beat)); card.bend(-0.12 * Math.sin(Math.PI * t))
+    // Eine einzige Münze springt an und dreht sich einmal
+    const k = clamp((s - 0.88) / 0.42), up = Math.sin(Math.PI * k); skin.u.uHole.value[one] = k > 0 && k < 1 ? 1 : 0
+    card.mesh.updateMatrix(); seven.hover(card, one, { rise: k > 0 && k < 1 ? 0.15 + 1.4 * up : 0, free: 0, turn: inOutSine(k), shiver: 0, orbit: 0, radius: 1, gather: 0, time: s }); seven.apply()
+    if (!rung && k > 0) { rung = true; audio.play('coin', { gain: 0.9, rate: 0.84 }) }
+    const g = clamp((s - 1.02) / 0.32); glint.visible = g > 0 && g < 1
+    if (glint.visible) { glint.position.copy(seven.place(one)).addScaledVector(view.out, 0.4).addScaledVector(view.right, 0.15 * over.scale).addScaledVector(view.up, 0.13 * over.scale); glint.quaternion.copy(rig.camera.quaternion).multiply(spin.setFromAxisAngle(axis, 0.5 * g)); glint.scale.setScalar(over.scale * 0.4 * Math.sin(Math.PI * Math.sqrt(g))) }
+  }, linear, REAL)
+  glint.removeFromParent(); seven.hide()
+  // Der Fall: kurz und schwer
+  const top = card.pose
+  await clock.tween(0.13, (t) => { card.root.position.lerpVectors(top.pos, to.pos, t); card.root.quaternion.slerpQuaternions(top.quat, to.quat, Math.min(1, t * 1.15)); card.root.scale.setScalar(lerp(top.scale, to.scale, t)); card.bend(-0.3 * Math.sin(Math.PI * t)) }, inQuart, REAL)
+  card.set(to); card.bend(0)
+  const at = floorAt(to.pos); audio.play('cardLand', { gain: 1.3, rate: 0.72 }); audio.play('stamp', { gain: 0.6, rate: 0.7 })
+  world.jolt(at, 0.5); rig.shake(0.3); void strokes(fx, ticks, to); guest.react(player === 0 ? 'freut' : 'aerger', 1.9)
+  // Sein Gesicht steht noch einen Moment im Halbdunkel, dann kommt das Licht zurück
+  void rig.home(0.55)
+  await clock.wait(0.14, REAL); world.mood(1, 0.36)
+  await clock.tween(0.42, (t) => { cap.max = lerp(3.4, 1, outQuad(t)); skin.u.uPrint.value = 1 - smooth(0.4, 1, t); post.glow(0.55 * t) }, linear, REAL)
+  undress(); bright()
+}
+
+/** Schlagstriche schießen rund um die aufgesetzte Karte heraus */
+async function strokes(fx: Fx, ticks: THREE.Mesh, to: Pose) {
+  const u = (ticks.material as THREE.ShaderMaterial).uniforms.uT!
+  ticks.position.copy(to.pos); ticks.quaternion.copy(to.quat); ticks.scale.setScalar(to.scale); fx.stage.scene.add(ticks)
+  await fx.clock.tween(0.3, (t) => { u.value = t }, linear, REAL); ticks.removeFromParent()
+}
+
+/** Nur der Auftritt einer schon schwebenden goldenen 7, für die Scopa: Münzen lösen sich, fahren zusammen, Schlag nach 0,94 s, Ende nach 1,6 s. Kamera, Raumlicht und Uhr bleiben unberührt. */
+export async function goldenSeven(fx: Fx, card: CardView, o: { short?: boolean } = {}): Promise<void> {
+  const { clock, audio, layout } = fx
+  if (reducedMotion()) { audio.play('settebelloHit', { gain: 0.6 }); await clock.wait(0.9); return }
+  const { skin, seven } = kitOf(fx), undress = dress(fx, card, 1), beat = await wind(fx, card, o), q = card.root.quaternion, dur = 0.7
+  audio.play('settebelloHit', { gain: 0.8 })
+  seven.blast(card.root.position, card.root.scale.x, vec(1, 0, 0).applyQuaternion(q), vec(0, 0, -1).applyQuaternion(q), vec(0, 1, 0).applyQuaternion(q), layout.wide)
+  let bare = false
+  await clock.tween(dur, (t) => {
+    const s = t * dur, k = Math.max(0, s - beat.stop), swing = Math.exp(-6 * k) * Math.cos(k * 19), turn = outCubic(clamp((k - 0.1) / 0.45))
+    if (s < 0.45) seven.fall(s, beat.stop); else { if (!bare) seven.hold(); seven.leave((s - 0.45) / (dur - 0.45), null) }
+    // Eine Umdrehung: Gold geht weg, das Kartenbild kommt zurück
+    card.mesh.rotation.set(0, 0, turn * TAU); card.mesh.scale.setScalar(1 + 0.12 * swing); card.mesh.position.y = 0; card.bend(0.3 * swing); skin.u.uSheen.value = -0.2 + 3.4 * s
+    if (!bare && turn > 0.3) { bare = true; undress(); card.u.uMelt.value = 0 }
+  }, linear, REAL)
+  seven.hide(); card.mesh.rotation.set(0, 0, 0); card.mesh.scale.setScalar(1); card.bend(0)
 }
 
 /** Ruhige Fassung: aufnehmen, kurz zeigen, in den Stapel */
 async function calmTake(fx: Fx, take: Take, seven: CardView) {
-  const { clock, audio } = fx, up: Pose = { pos: new THREE.Vector3(0, 1.6, 0.3), quat: pose(0, 0, 0, { pitch: 0.12 }).quat, scale: 1.6 }, flown = shade(fx, [seven])
+  const { clock, audio, world, stage, layout } = fx, all = [...take.taken, take.card], bright = lit(fx, all), undress = dress(fx, seven), view = new View(stage.rig.shotFor('spiel'), stage.rig.aspect), { title } = kitOf(fx)
   if (take.card !== seven) { const p = seven.pose; p.pos.y += 0.05; p.pos.z += 0.3; await take.card.fly(p, { dur: 0.4, arc: 0.5, ease: inOutCubic }); audio.play('cardLand') }
-  await seven.fly(up, { dur: 0.5, ease: inOutCubic })
-  audio.play('settebelloHit', { gain: 0.6 })
-  void fx.labels.pop('Settebello!', up.pos.clone().add(new THREE.Vector3(0, 0.4, -2)), { kind: 'gold', dur: 0.6, rise: 0 })
-  await clock.tween(0.9, (t) => { seven.u.uGold.value = 0.9 * Math.sin(Math.PI * t) }); seven.u.uGold.value = 0
-  await swarm(fx, [...take.taken, take.card], take.toPile, { dur: 0.5, turns: 0, radius: [0, 0], lift: 0.6, trail: false }); flown()
+  await seven.fly(view.card(0.5, 0.58, 1.6, 0.42, lerp(0.34, 0.42, layout.wide)), { dur: 0.5, ease: inOutCubic })
+  audio.play('settebelloHit', { gain: 0.6 }); world.guest.react(take.player === 0 ? 'aerger' : 'freut', 2)
+  title.place(stage.scene, view, lerp(0.84, 0.865, layout.wide), lerp(0.8, 0.36, layout.wide), stage.rig.aspect); title.frame(0.5, 9)
+  await clock.wait(1.1); title.hide()
+  await Promise.all(all.map((c, i) => c.fly(take.toPile[i]!, { dur: 0.5, arc: 0.4, ease: inOutCubic }))); undress(); kitOf(fx).seven.hide(); bright(); audio.play('cardLand')
 }

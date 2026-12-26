@@ -52,8 +52,8 @@ export function makeCoinMaps(size = 256): CoinMaps {
   return { color: tex(color, true), normal: tex(normal), rough: tex(rough) }
 }
 
-/** Münze mit Halbmesser 1 um die Achse y, Bild nach +y, Oberkante nach -z. `fine`: geriffelter Rand */
-export function makeCoinGeometry(segments: number, half: number, fine: boolean): THREE.BufferGeometry {
+/** Münze mit Halbmesser 1 um die Achse y, Bild nach +y, Oberkante nach -z. Der Rand ist geriffelt */
+export function makeCoinGeometry(segments: number, half: number): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = []
   const at = (x: number, y: number, z: number, n: [number, number, number], u: number, v: number) => { pos.push(x, y, z); nor.push(...n); uv.push(u, v); return pos.length / 3 - 1 }
   const bevel = 0.045
@@ -73,7 +73,7 @@ export function makeCoinGeometry(segments: number, half: number, fine: boolean):
   }
   const start = pos.length / 3
   for (let i = 0; i <= segments; i++) {
-    const a = (i / segments) * TAU, w = a + (fine ? (i % 2 ? 0.55 : -0.55) : 0), x = Math.cos(a), z = Math.sin(a)
+    const a = (i / segments) * TAU, w = a + (i % 2 ? 0.55 : -0.55), x = Math.cos(a), z = Math.sin(a)
     for (const s of [1, -1]) at(x, (half - bevel) * s, z, [Math.cos(w), 0, Math.sin(w)], 0.5 + x * 0.45, 0.5 - z * 0.45)
   }
   for (let i = 0; i < segments; i++) { const p = start + i * 2; idx.push(p, p + 2, p + 1, p + 2, p + 3, p + 1) }
@@ -97,14 +97,17 @@ export function makeGoldEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLR
   return t
 }
 
-/** Gold mit eigener Umgebung. `aGlow` je Münze lässt die Prägung von innen glühen. */
+/** Spiegelung des Goldes bei vollem Licht */
+export const GLOSS = 1.9
+/** Gold mit eigener Umgebung: glänzt auch bei gedimmtem Licht. Durchsichtig nur der Zeichenreihenfolge wegen, so stehen die Münzen immer vor dem Zackenstern. */
 export function makeGold(maps: CoinMaps, env: THREE.Texture): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map: maps.color, normalMap: maps.normal, roughnessMap: maps.rough, roughness: 1, metalness: 1, envMap: env, envMapIntensity: 2 })
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow; varying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.5, 0.09) * vGlow * (0.18 + 0.82 * diffuseColor.g);')
-  }
-  m.customProgramCacheKey = () => 'muenzgold'
-  return m
+  return new THREE.MeshStandardMaterial({ map: maps.color, normalMap: maps.normal, roughnessMap: maps.rough, roughness: 1, metalness: 1, envMap: env, envMapIntensity: GLOSS, transparent: true, depthWrite: true })
+}
+/** Tuschekontur um die Münze: etwas größere Hülle, gezeichnet nur von innen */
+export function makeInk(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide, transparent: true, depthWrite: true,
+    vertexShader: 'void main(){ vec3 p = position * vec3(1.075, 1.0, 1.075); p.y += sign(position.y) * 0.075; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0); }',
+    fragmentShader: 'void main(){ gl_FragColor = vec4(0.045, 0.03, 0.026, 1.0); }',
+  })
 }

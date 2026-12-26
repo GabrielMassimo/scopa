@@ -1,0 +1,83 @@
+/* Grundlage der Oberfläche: Farben, Schriften, Grundregeln und der Baukasten der Druckwerkstatt (src/ui/print).
+   Gedruckte Dinge liegen auf dem Marmortisch: wenige Farben, harte flache Schatten, keine Verläufe, keine Rundungen. */
+:root {
+  --tusche: #2a130b; --nachtbraun: #160a05; --rot: #c5200e;
+  --papier: #fbf1da; --marmor: #ebc79a; --ocker: #d9971f; --petrol: #2f5d54;
+  /* In einer Zeile mit line-height 1 sitzen Versalien der Lettern genau mittig, die von Schild und Klein 0.04em zu hoch: mit 0.08em padding-top ausgleichen.
+     Schild: Titel, Namen, Punkte, Rufe. Lettern: Knöpfe, Zahlenspalten, Verweise. Klein: kurze Texte ab 15 px (immer 700). */
+  --schild: 'Rakkas', Rockwell, Georgia, serif; --lettern: 'League Gothic', 'Arial Narrow', Impact, sans-serif; --klein: 'Rokkitt', Rockwell, Georgia, serif;
+  /* Sichere Ränder: oben, unten, links, rechts */
+  --o: env(safe-area-inset-top, 0px); --u: env(safe-area-inset-bottom, 0px); --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--nachtbraun); color: var(--tusche); }
+body { font: 700 17px/1.4 var(--klein); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+#app { position: fixed; inset: 0; overflow: hidden; overflow: clip; }
+canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+.nurvorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:focus { outline: none; } :focus-visible { outline: 2.5px solid var(--tusche); outline-offset: 3px; }
+
+/* ---------- Baukasten: Papier (thing) ---------- */
+/* Drehung (höchstens 3deg, nur ein Stück je Bild mehr) und Neigung zur Bildmitte. Vererben sich nicht auf Dinge im Ding. */
+@property --dreh { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --kipp { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+/* --hub-x, --hub-y: wie weit der harte Schatten versetzt liegt, also wie hoch das Ding über dem Tisch steht. --flach: 1 liegt lose, 0 ist angedrückt */
+.ding { --hub-x: 3px; --hub-y: 4px; --flach: 1; position: relative; isolation: isolate; color: var(--tusche); text-shadow: none; rotate: var(--dreh); transform: skewX(var(--kipp)); }
+.ding[data-platte] { color: var(--papier); }
+.bogen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: -2; stroke-linejoin: round; }
+/* Fehlstellen im Farbauftrag und Fasern im Papier: eine Kachel über allem Gedruckten, unter der Schrift */
+.ding::before { content: ''; position: absolute; inset: 3px; z-index: -1; pointer-events: none; background: url('../../assets/ui/korn.webp') var(--korn-ort, 0 0) / 240px; }
+.schatten { fill: var(--schattenfarbe, var(--tusche)); fill-opacity: var(--schattendichte, 0.27); transform: translate(calc(var(--hub-x) * var(--flach)), calc(var(--hub-y) * var(--flach))); }
+.fokus { display: none; fill: none; stroke-linejoin: miter; stroke-miterlimit: 2; } .fokus path:first-child { stroke: var(--tusche); stroke-width: 13px; } .fokus path + path { stroke: var(--papier); stroke-width: 7px; }
+.ding[data-ab] { z-index: 4; pointer-events: none; }
+.risskante, :is([data-ab], [data-los]) > .bogen .naht { display: none; } :is([data-ab], [data-los]) > .bogen .risskante { display: inline; }
+
+/* Zustände. Bedient wird der Knopf, das Label oder der Link: selbst ein Ding, oder Dinge liegen direkt darin (Wertmarke mit Abschnitt) */
+.ding:where(button, label, a), :where(button, label, a) > .ding { transition: translate 0.09s ease-out; } :is(button, label, a) .schatten { transition: transform 0.09s ease-out; }
+@media (hover: hover) { .ding:where(button, label, a):hover, :where(button, label, a):hover > .ding { --flach: 1.35; translate: 0 -1px; } }
+/* Gedrückt: Das Ding liegt flach auf, sein Schatten bleibt, wo er war */
+.ding:where(button, label, a):active, :where(button, label, a):active > .ding { --flach: 0.2; translate: calc(var(--hub-x) * 0.8) calc(var(--hub-y) * 0.8); }
+/* Fokus: ein Papierstreifen und eine Tuschelinie rund um die geschnittene Kante, auf Marmor und auf dunklem Grund zu sehen */
+.ding, .markiert { outline: none; } .ding:focus-visible, .ding:has(> input:focus-visible), :focus-visible > .ding { z-index: 3; }
+.ding:focus-visible > .bogen .fokus, .ding:has(> input:focus-visible) > .bogen .fokus, :focus-visible > .ding > .bogen .fokus, .zuendholz:has(:focus-visible) .fokus { display: inline; }
+:is(button, a):has(> .ding):focus-visible { outline: none; }
+/* Gesperrt: nur blass gedruckt und ohne Schatten, wie ein verworfener Abzug */
+:is(.ding, .markiert):is(:disabled, [aria-disabled='true'], :has(> input:disabled)), :is(:disabled, [aria-disabled='true']) > .ding { --flach: 0; translate: none; cursor: default; }
+.ding:is(:disabled, [aria-disabled='true'], :has(> input:disabled)):not([data-platte]), .markiert:has(> input:disabled), :is(:disabled, [aria-disabled='true']) > .ding:not([data-platte]) { color: color-mix(in srgb, var(--tusche) 58%, var(--papier)); }
+.ding:is(:disabled, [aria-disabled='true'], :has(> input:disabled)) .platte, :is(:disabled, [aria-disabled='true']) > .ding .platte { opacity: 0.62; }
+
+/* Knopf aus Papier. Größe, Drehung und Ort bestimmt, wer ihn verwendet */
+.knopf { display: inline-grid; place-items: center; min-width: 48px; min-height: 48px; padding: 5px 20px 7px; font: 400 27px/1 var(--lettern); letter-spacing: 0.01em; text-align: center; white-space: nowrap; }
+.knopf small { font: 700 16px/1 var(--klein); letter-spacing: 0; }
+/* Echtes Radio oder Kästchen, unsichtbar über seinem ganzen Label */
+.verdeckt { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+/* ---------- Baukasten: Rotstift, Pinsel, Stempel ---------- */
+.markiert { position: relative; isolation: isolate; } label.markiert { cursor: pointer; }
+.zug { fill: none; stroke: var(--rot); stroke-width: var(--haar, 1.35px); stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.kringel, .strich { position: absolute; pointer-events: none; z-index: 1; } .strich { z-index: -1; }
+.zug path { stroke-dasharray: 1.02 2; stroke-dashoffset: 1.02; visibility: hidden; }
+:is(.strich, .immer) path, :is(:has(> input:checked), [aria-pressed='true'], [aria-checked='true'], [aria-current]:not([aria-current='false'])) > .kringel path { stroke-dashoffset: 0; visibility: visible; }
+/* Neu gewählt: Der Kringel zeichnet sich, der alte ist sofort weg */
+:is(:has(> input:checked), [aria-pressed='true'], [aria-checked='true'], [aria-current]) > .kringel path { transition: stroke-dashoffset 0.34s cubic-bezier(0.45, 0.05, 0.35, 1); }
+/* Zeile für Zeile: `--i` zählt die Zeilen, `--ab` ist der Anfang */
+.kringel.immer path { animation: zeichnen 0.34s cubic-bezier(0.45, 0.05, 0.35, 1) calc(var(--ab, 0s) + var(--i, 0) * 0.16s) backwards; }
+@keyframes zeichnen { from { stroke-dashoffset: 1.02; visibility: hidden; } }
+.strich.zeigen path { stroke-dashoffset: 1.02; visibility: hidden; transition: stroke-dashoffset 0.2s ease-out; }
+:is(:focus-visible, :active) > .strich.zeigen path { stroke-dashoffset: 0; visibility: visible; } @media (hover: hover) { :hover > .strich.zeigen path { stroke-dashoffset: 0; visibility: visible; } }
+/* Ein Wort zum Ankringeln: Radio im Label, dazu circle() */
+.wort { display: inline-grid; place-items: center; min-width: 44px; min-height: 46px; padding: 2px 11px 0; font: 400 25px/1 var(--lettern); white-space: nowrap; }
+.markiert:not(.ding):is(:focus-visible, :has(> input:focus-visible)) { outline: 2.5px solid var(--tusche); outline-offset: 1px; }
+.stempel { position: relative; isolation: isolate; display: inline-grid; place-items: center; min-height: 40px; padding: 7px 17px 8px; color: var(--petrol); font: 400 27px/1 var(--lettern); letter-spacing: 0.02em; white-space: nowrap; rotate: var(--dreh); }
+.stempel::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: url('../../assets/ui/korn.webp') 30px 80px / 105px, url('../../assets/ui/korn.webp') 90px 10px / 150px, url('../../assets/ui/korn.webp') 11px 52px / 72px; }
+.zeichen-klein { display: inline-block; width: auto; height: 1em; overflow: visible; vertical-align: -0.12em; }
+.schriftzug { display: block; width: 100%; height: auto; overflow: visible; }
+.zuendholz { position: relative; height: 44px; } .zuendholz > .bogen { z-index: 0; --hub-x: 2px; --hub-y: 3px; --flach: 1; }
+.zuendholz input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; appearance: none; cursor: pointer; }
+.zuendholz input::-webkit-slider-runnable-track { height: 44px; } .zuendholz input::-webkit-slider-thumb { appearance: none; width: 44px; height: 44px; } .zuendholz input::-moz-range-thumb { width: 44px; height: 44px; border: 0; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01s !important; animation-delay: 0s !important; transition-duration: 0.01s !important; } }

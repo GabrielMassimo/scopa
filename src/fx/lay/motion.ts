@@ -1,110 +1,78 @@
-// Bewegung der Karte: ziehen, fliegen, aufschlagen, nachfedern.
+// Bewegung einer Karte aus Pappe: heben, werfen, aufkommen, nachfedern.
 import * as THREE from 'three'
 import type { CardView, Pose } from '../../cards/card.ts'
-import { CARD_H, CARD_W } from '../../cards/geometry.ts'
-import { clamp, lerp, reducedMotion, smooth } from '../../core/util.ts'
+import { CARD_H } from '../../cards/geometry.ts'
+import { clamp, lerp, rnd, smooth } from '../../core/util.ts'
+import type { Player } from '../../game/types.ts'
 import type { Fx } from '../context.ts'
-import { V } from './kit.ts'
 
-export const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1)
-const HALF = CARD_H / 2
-const m4 = new THREE.Matrix4(), q1 = new THREE.Quaternion(), va = V(), vb = V(), vc = V()
+export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
+export const TAU = Math.PI * 2, X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1)
+const HALF = CARD_H / 2, q1 = new THREE.Quaternion(), ray = V(), nor = V(), eye = V()
 
-/** Lage, in der die Karte an dieser Stelle genau zur Kamera schaut */
-export function facing(fx: Fx, at: THREE.Vector3): THREE.Quaternion {
-  const cam = fx.stage.rig.camera
-  va.copy(cam.position).sub(at).normalize(); vb.set(1, 0, 0).applyQuaternion(cam.quaternion); vb.addScaledVector(va, -vb.dot(va)).normalize(); vc.crossVectors(vb, va)
-  return new THREE.Quaternion().setFromRotationMatrix(m4.makeBasis(vb, va, vc))
-}
+/** Weich von 0 nach 1, während t von a nach b läuft */
+export const ease = (t: number, a: number, b: number) => smooth(a, b, t)
 /** Buckel 0 → 1 → 0 mit Gipfel bei `peak`: steigt gebremst, fällt beschleunigt */
 export const bell = (t: number, peak = 0.5) => (t < peak ? 1 - (1 - t / peak) ** 2 : 1 - ((t - peak) / (1 - peak)) ** 2)
 /** Drehung um eine eigene Achse der Karte anhängen */
 export const turn = (q: THREE.Quaternion, axis: THREE.Vector3, a: number) => q.multiply(q1.setFromAxisAngle(axis, a))
+/** Ton von links oder rechts */
+export const panOf = (p: THREE.Vector3) => clamp(p.x / 6, -0.7, 0.7)
+/** Dieselbe Stelle, aber mit dem Rücken nach oben */
+export const under = (p: Pose): Pose => ({ pos: p.pos.clone(), quat: turn(p.quat.clone(), Z, Math.PI), scale: p.scale })
 
-/** Belichtung: Nah an der Lampe oder genau in ihrem Spiegelwinkel würde das Papier weiß überstrahlen, dort wird es etwas zurückgenommen */
-export function expose(fx: Fx, card: CardView) {
-  const lamp = fx.stage.lamp.position, p = card.root.position
-  va.copy(lamp).sub(p).normalize(); vb.copy(fx.stage.rig.camera.position).sub(p).normalize(); va.add(vb).normalize(); vc.set(0, 1, 0).applyQuaternion(card.root.quaternion)
-  card.u.uTone.value = clamp(1 - Math.max(0, p.y) / lamp.y, 0.5, 1) ** 1.2 * (1 - 0.26 * Math.abs(va.dot(vc)) ** 24)
+/** Belichtung: Näher an der Lampe und in ihrem Spiegelwinkel würde das weiße Papier ausbrennen, dort wird gegengehalten. Flach auf dem Tisch kommt genau 1 heraus. */
+export function exposure(fx: Fx, p: THREE.Vector3, q?: THREE.Quaternion) {
+  const { lamp, rig } = fx.stage, air = smooth(0, 0.7, p.y)
+  const tone = (y: number, n: THREE.Vector3) => { ray.set(p.x, y, p.z).sub(lamp.position); const d2 = ray.lengthSq(), e = (lamp.intensity * Math.abs(n.dot(ray))) / Math.sqrt(d2) / d2; return (0.9 - 0.05 * e) / (0.27 * e + 0.15) }
+  const flat = tone(0, nor.set(0, 1, 0)); if (q) nor.applyQuaternion(q)
+  const here = tone(p.y, nor), gloss = Math.abs(ray.normalize().negate().add(eye.copy(rig.camera.position).sub(p).normalize()).normalize().dot(nor)) ** 24
+  return clamp(lerp(here / flat, here, air), 0.1, 1) * (1 - 0.24 * air * gloss)
 }
-/** Alle Stellgrößen einer Karte während einer Bewegung */
-export interface Body { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number; bend: number; axis: 'long' | 'short' | 'diag'; twist: number }
+export function expose(fx: Fx, card: CardView) { card.u.uTone.value = exposure(fx, card.root.position, card.root.quaternion) }
+
+/** Alle Stellgrößen einer Karte während einer Bewegung. `bend` > 0 hebt die Enden, `dir` ist die Richtung der Biegung (0 = längs, π/2 = quer). */
+export interface Body { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number; bend: number; dir: number }
 /** Karte frei führen. `step` schreibt in `b`, was die Karte in diesem Bild tun soll. */
 export function drive(fx: Fx, card: CardView, dur: number, step: (t: number, b: Body) => void): Promise<void> {
   card.halt()
-  const p = card.pose, b: Body = { ...p, bend: 0, axis: 'long', twist: 0 }
-  return fx.clock.tween(dur, (t) => { step(t, b); card.set(b); card.bend(b.bend, b.axis); card.u.uTwist.value = b.twist; expose(fx, card) })
+  const b: Body = { ...card.pose, bend: 0, dir: 0 }
+  return fx.clock.tween(dur, (t) => { step(t, b); card.set(b); card.u.uBend.value.set(Math.sin(b.dir), b.bend, Math.cos(b.dir)); expose(fx, card) })
 }
 
-export interface Throw {
-  dur: number
-  /** Höhe des Bogens und Zeitpunkt des Gipfels */
-  arc: number
-  peak?: number
-  /** Biegung beim Aufprall (Enden stehen hoch) */
-  flex?: number
-  /** Wie weit die Karte zum Anlauf zurückgezogen wird */
-  pull?: number
-  /** Beschleunigung über den Tisch, größer = später und schneller */
-  rush?: number
-  /** Restneigung im Moment des Aufpralls, federt in `settle` aus */
-  tilt?: number
-  /** Eigene Drehung, muss am Ende 0 oder ganze Umdrehungen ergeben */
-  style?: (t: number, b: Body) => void
-}
-/** Wurf aus der Hand auf den Tisch. Von verdeckt nach offen dreht sich die Karte in der ersten Hälfte. */
-export function throwCard(fx: Fx, card: CardView, to: Pose, o: Throw): Promise<void> {
-  const a = card.pose, peak = o.peak ?? 0.42, pull = o.pull ?? 0.05, rush = o.rush ?? 1.5
-  // Von oben her flacher, sonst fliegt die Karte im Hochformat aus dem Bild
-  const arc = o.arc * (a.pos.z < to.pos.z ? 0.6 : 1), mid = a.pos.clone().lerp(to.pos, 0.45); mid.y += arc
-  const face = facing(fx, mid), lean = new THREE.Quaternion().copy(to.quat); if (o.tilt) turn(lean, X, o.tilt)
-  const lift = o.tilt ? Math.sin(Math.abs(o.tilt)) * HALF * to.scale : 0
-  return drive(fx, card, o.dur, (t, b) => {
-    const w = clamp((t - 0.16) / 0.84), h = w ** rush - pull * Math.sin(Math.PI * clamp(t / 0.3)) * (1 - w)
-    b.pos.lerpVectors(a.pos, to.pos, h); b.pos.y = lerp(a.pos.y, to.pos.y + lift, clamp(h)) + arc * bell(t, peak)
-    b.quat.slerpQuaternions(a.quat, face, smooth(0, 0.42, t)).slerp(lean, smooth(0.5, 1, t))
-    b.scale = lerp(a.scale, to.scale, smooth(0.25, 1, t))
-    // Erst hängt die Karte beim Ziehen durch, dann drückt die Luft die Enden hoch
-    b.bend = -0.55 * Math.sin(Math.PI * clamp(t / 0.4)) + (o.flex ?? 0.8) * smooth(0.45, 1, t)
-    o.style?.(t, b)
+/** Neigung beim Aufkommen: Die hintere Kante berührt den Tisch zuerst, dann klappt die Karte auf */
+const TOUCH = 0.13, FLEX = 0.34
+/** So lange dauern Flug und Nachgeben */
+export const FLIGHT = { 0: 0.32, 1: 0.4 } as const
+const SETTLE = 0.1
+/**
+ * Der eine Wurf für alle Karten: aus der Hand gehoben, flacher Bogen, aufgesetzt. Kommt die Karte verdeckt vom Gegner,
+ * klappt sie früh im Flug zum Betrachter auf, damit man sieht, was er spielt. Endet, wenn die Karte ruhig liegt.
+ */
+export async function toss(fx: Fx, card: CardView, to: Pose, player: Player): Promise<void> {
+  const a = card.pose, foe = player === 1, back = nor.set(0, 1, 0).applyQuaternion(a.quat).y < 0
+  const from = back ? Math.PI - 0.22 : 0.32, base = turn(a.quat.clone(), X, -from)
+  const swing = rnd(0.05, 0.11) * (a.pos.x > to.pos.x ? 1 : -1), dir = rnd(-0.55, 0.55), arc = foe ? 1.1 : 0.95, lift = Math.sin(TOUCH) * HALF * to.scale
+  const near = V().subVectors(a.pos, to.pos).multiplyScalar(0.03).setY(0)
+  await drive(fx, card, FLIGHT[player], (t, b) => {
+    const w = clamp((t - 0.08) / 0.92), h = w ** 1.3
+    b.pos.lerpVectors(a.pos, to.pos, h).addScaledVector(near, h); b.pos.y = lerp(a.pos.y, to.pos.y + lift, foe ? h : ease(t, 0.3, 1)) + arc * bell(t, foe ? 0.45 : 0.5)
+    b.quat.slerpQuaternions(base, to.quat, ease(t, 0.05, 0.9)); turn(b.quat, Y, swing * Math.sin(Math.PI * t) + swing * 0.3 * t); turn(b.quat, X, back ? lerp(from, TOUCH, ease(t, 0, 0.72)) : lerp(from + 0.14 * ease(t, 0, 0.4), TOUCH, ease(t, 0.5, 1)))
+    b.scale = lerp(a.scale, to.scale, ease(t, 0.05, 0.95)) * (1 + (foe ? 0.14 : 0.03) * Math.sin(Math.PI * t))
+    // Beim Heben hängt sie durch, beim Sinken drückt die Luft die Enden hoch
+    b.dir = dir; b.bend = -0.32 * Math.sin(Math.PI * clamp(t / 0.5)) + FLEX * ease(t, 0.5, 1)
   })
+  fx.audio.play('cardLand', { pan: panOf(to.pos), gain: rnd(0.75, 0.95), rate: rnd(0.94, 1.04) })
+  await settle(fx, card, to, { near, dir, swing: swing * 0.3 })
 }
-/** Nachfedern: Die Enden klatschen nach, die Karte hüpft einmal kaum sichtbar. Liegt danach genau in `to`. */
-export async function settle(fx: Fx, card: CardView, to: Pose, o: { dur?: number; flex?: number; hop?: number; tilt?: number } = {}): Promise<void> {
-  const flex = o.flex ?? 0.8, hop = o.hop ?? 0.05, tilt = o.tilt ?? 0
-  await drive(fx, card, o.dur ?? 0.2, (t, b) => {
-    const left = (1 - t) ** 2, p = tilt * Math.max(0, 1 - t / 0.22) ** 1.5
-    b.pos.copy(to.pos); b.pos.y += hop * Math.abs(Math.sin(Math.PI * 1.6 * t)) * left + Math.sin(Math.abs(p)) * HALF * to.scale
-    b.quat.copy(to.quat); if (p) turn(b.quat, X, p)
-    b.scale = to.scale
-    b.bend = flex * Math.abs(Math.cos(Math.PI * 2.5 * t)) * left
+/** Sattes kleines Nachgeben: Die Karte klappt auf, rutscht einen Fingerbreit aus, die Ecken federn. Liegt danach genau in `to`. */
+export async function settle(fx: Fx, card: CardView, to: Pose, o: { near?: THREE.Vector3; dir?: number; swing?: number; tilt?: number; flex?: number } = {}): Promise<void> {
+  const tilt = o.tilt ?? TOUCH, flex = o.flex ?? FLEX
+  await drive(fx, card, SETTLE, (t, b) => {
+    const left = (1 - t) ** 2, p = tilt * Math.max(0, 1 - t / 0.4) ** 1.4
+    b.pos.copy(to.pos); if (o.near) b.pos.addScaledVector(o.near, left); b.pos.y += Math.sin(p) * HALF * to.scale
+    b.quat.copy(to.quat); if (o.swing) turn(b.quat, Y, o.swing * left); turn(b.quat, X, p)
+    b.scale = to.scale; b.dir = o.dir ?? 0; b.bend = flex * Math.abs(Math.cos(Math.PI * 1.5 * t)) * left
   })
-  card.set(to); card.bend(0); card.u.uTwist.value = 0
+  card.set(to); card.calm()
 }
-/** Kurzer Halt im Aufprall */
-export async function hitStop(fx: Fx, sec: number) {
-  if (reducedMotion()) return
-  fx.clock.scale = 0.04
-  await fx.clock.wait(sec, { real: true })
-  fx.clock.scale = 1
-}
-/** Andere Tischkarten hüpfen vom Schlag. Bewegt nur das Netz in der Karte, nie ihre Lage. Dauert höchstens `dur`. */
-export function rattle(fx: Fx, at: THREE.Vector3, power: number, self: CardView, dur = 0.2) {
-  if (reducedMotion()) return
-  const near = fx.cards.filter((c) => c !== self && c.root.position.y > 0 && c.root.position.y < 0.09 && Math.abs(c.root.position.x) < 4 && Math.abs(c.root.position.z) < 2.4 && c.root.scale.x > 0.79)
-  if (!near.length) return
-  const list = near.map((c) => { const d = Math.hypot(c.root.position.x - at.x, c.root.position.z - at.z); return { m: c.mesh, k: power / (0.7 + d * 0.55), late: Math.min(0.3, d * 0.06), side: Math.sign(c.root.position.x - at.x) || 1 } })
-  void fx.clock.tween(dur, (t) => {
-    for (const e of list) {
-      const u = clamp((t - e.late) / (1 - e.late)), s = u > 0 && u < 1 ? Math.abs(Math.sin(Math.PI * 1.5 * u)) * (1 - u) : 0
-      e.m.position.y = s * e.k * 0.34; e.m.rotation.z = -e.side * s * e.k * 0.2
-    }
-  })
-}
-/** Farbiger Schein der Karte, klingt von selbst aus */
-export function glow(fx: Fx, card: CardView, color: THREE.Color, dur: number, gold = 0) {
-  return fx.clock.tween(dur, (t) => { const k = (1 - t) ** 2; card.u.uRim.value.copy(color).multiplyScalar(t >= 1 ? 0 : k); if (gold) card.u.uGold.value = gold * k })
-}
-/** Ton von links oder rechts */
-export const panOf = (p: THREE.Vector3) => clamp(p.x / 6, -0.7, 0.7)
-export { CARD_H, CARD_W, HALF }

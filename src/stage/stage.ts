@@ -42,23 +42,22 @@ export class Stage {
     r.shadowMap.enabled = true
     r.shadowMap.type = THREE.PCFShadowMap
     r.shadowMap.autoUpdate = false // siehe step
-    r.setClearColor(0x0a0f1a, 1)
+    r.setClearColor(0x050302, 1)
     this.rig = new CameraRig(this.clock)
-    this.scene.fog = new THREE.FogExp2(0x0e1524, 0.0045)
 
     // Papier liegt bei etwa 0.95 (Bildwert um 238): knapp unter der Schwelle des Glühens (1.05), sonst überstrahlen Karten im Glanz der Lampe
-    // Warme Lampe über dem Tisch, wirft die Schatten. Sitzt etwas vor der Mitte, damit auch die Handkarten vorn volles Licht haben
-    const l = this.lamp = new THREE.SpotLight(0xfffaf4, 385, 40, 0.63, 0.4, 2)
-    l.position.set(-2.4, 12.6, 2.5)
-    l.target.position.set(0, 0, 0.9)
+    // Warme Lampe von links oben wie im Bild, wirft die Schatten nach rechts
+    const l = this.lamp = new THREE.SpotLight(0xfffaf5, 480, 44, 0.62, 0.55, 2)
+    l.position.set(-4.6, 13, -1.6)
+    l.target.position.set(0.2, 0, 0.9)
     l.castShadow = true
     l.shadow.mapSize.setScalar(this.q.shadows)
-    l.shadow.camera.near = 4; l.shadow.camera.far = 22
-    l.shadow.bias = -0.0004; l.shadow.normalBias = 0.01; l.shadow.radius = 3.5
-    // Kühles Mondlicht vom Fenster her als Kante
-    this.moon = new THREE.DirectionalLight(0x8fb2ff, 0.4)
-    this.moon.position.set(5, 7, -14)
-    this.fill = new THREE.HemisphereLight(0xd2d4e2, 0x4a3524, 0.7)
+    l.shadow.camera.near = 4; l.shadow.camera.far = 24
+    l.shadow.bias = -0.0004; l.shadow.normalBias = 0.01; l.shadow.radius = 3
+    // Kühle Kante vom Nachtfenster rechts hinten
+    this.moon = new THREE.DirectionalLight(0x9db8f0, 0.25)
+    this.moon.position.set(6, 6, -12)
+    this.fill = new THREE.HemisphereLight(0xfff4e8, 0x8a7058, 1.0)
     // Die Spiegelwelt ist stark orange. Als Flächenlicht zählt sie nur wenig, sonst wird das Kartenweiß gelb. Metalle gleichen das über envMapIntensity aus
     this.scene.environmentIntensity = 0.25
     this.scene.add(l, l.target, this.moon, this.fill)

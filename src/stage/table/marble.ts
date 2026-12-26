@@ -1,11 +1,14 @@
 import * as THREE from 'three'
 import { reducedMotion, type QualityLevel } from '../../core/util.ts'
 import type { Stage } from '../stage.ts'
-import { Mirror } from './mirror.ts'
+import { framing } from '../camera.ts'
+import { picture } from '../salon/pictures.ts'
 import { HALF, makeVeins, nearestGrid, Spread, type VeinGraph } from './veins.ts'
 
-/** Radius der Steinplatte, außen folgt die Messingkante */
-export const STONE_R = 6.42
+/** Radius der Steinplatte. Man sieht nur die hintere Kante, flach gebogen wie im Bild */
+export const STONE_R = 30
+/** So breit ist eine Kachel der gemalten Platte in der Welt */
+const TILE = 6.6
 const GRID = 128, WAVES = 4
 /** Texturwert = (REACH - Abstand zum Aderrand) / SPAN, dadurch bleiben die Kanten auch vergrößert scharf */
 const REACH = 0.3, SPAN = 0.37
@@ -54,7 +57,7 @@ function bake(renderer: THREE.WebGLRenderer, g: VeinGraph, target: THREE.WebGLRe
 }
 const SIZE: Record<QualityLevel, number> = { low: 1024, medium: 2048, high: 2048 }
 
-/** Die polierte Platte samt laufendem Leuchten in den Goldadern */
+/** Die gemalte Marmorplatte. In großen Momenten läuft Gold durch ihre Adern. */
 export class Marble {
   readonly mesh: THREE.Mesh
   private spread: Spread
@@ -66,9 +69,9 @@ export class Marble {
   private u = {
     uVeins: { value: null as THREE.Texture | null }, uNoise: { value: null as THREE.Texture | null }, uArrival: { value: null as THREE.Texture | null },
     uWave: { value: this.waves.map((w) => w.value) }, uWaveColor: { value: this.waves.map((w) => w.color) }, uLive: { value: 0 }, uTime: { value: 0 },
-    uMirror: { value: null as THREE.Texture | null }, uMirrorMatrix: { value: new THREE.Matrix4() }, uMirrorStep: { value: new THREE.Vector2() },
+    tStone: { value: null as THREE.Texture | null }, uEdge: { value: -2 }, uLevel: { value: 1 },
   }
-  private mirror: Mirror | null = null
+  readonly ready: Promise<unknown>
   constructor(stage: Stage, noise: THREE.Texture) {
     const { renderer, q } = stage, graph = makeVeins(), size = SIZE[q.level]
     this.spread = new Spread(graph); this.near = nearestGrid(graph, GRID)
@@ -81,76 +84,56 @@ export class Marble {
     arr.magFilter = arr.minFilter = THREE.LinearFilter; arr.needsUpdate = true
     this.u.uVeins.value = rt.texture; this.u.uNoise.value = noise; this.u.uArrival.value = arr
 
-    const geo = new THREE.CircleGeometry(STONE_R, 128); geo.rotateX(-Math.PI / 2)
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0, envMapIntensity: 1.25 })
+    const stone = picture(renderer, 'marmor.webp', { repeat: true }); this.u.tStone.value = stone.tex; this.ready = stone.ready
+    // Nur das sichtbare Stück der großen Scheibe
+    const geo = new THREE.CircleGeometry(STONE_R, 160, Math.PI / 2 - 0.62, 1.24); geo.rotateX(-Math.PI / 2)
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0, envMapIntensity: 0.35 })
     const mesh = this.mesh = new THREE.Mesh(geo, mat)
-    mesh.receiveShadow = true
-    if (q.level !== 'low') {
-      const m = this.mirror = new Mirror(stage)
-      this.u.uMirror.value = m.target.texture
-      mesh.onBeforeRender = (r, s, c) => { m.render(r, s as THREE.Scene, c); this.u.uMirrorMatrix.value.copy(m.matrix) }
-    }
+    mesh.receiveShadow = true; mesh.renderOrder = -900; mesh.frustumCulled = false
     this.patch(mat)
   }
-  layout() { this.mirror?.resize(); const t = this.mirror?.target; if (t) this.u.uMirrorStep.value.set(1 / t.width, 1 / t.height) }
+  layout(aspect: number) { const z = framing(aspect).edgeZ; this.mesh.position.set(0, 0, z + STONE_R); this.mesh.updateMatrixWorld(); this.u.uEdge.value = z }
+  set level(v: number) { this.u.uLevel.value = v }
 
   private patch(mat: THREE.MeshStandardMaterial) {
-    const mirror = this.mirror !== null
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.u)
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vStone;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = position;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = (modelMatrix * vec4(position, 1.0)).xyz;')
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec3 vStone; uniform sampler2D uVeins, uNoise, uArrival; uniform vec4 uWave[${WAVES}]; uniform vec3 uWaveColor[${WAVES}]; uniform float uLive, uTime;
-          ${mirror ? 'uniform sampler2D uMirror; uniform mat4 uMirrorMatrix; uniform vec2 uMirrorStep;' : ''}
-          float sGold, sCrack, sWhite, sEdge; vec2 sUv; vec4 sFine;`)
+          varying vec3 vStone; uniform sampler2D uVeins, uNoise, uArrival, tStone; uniform vec4 uWave[${WAVES}]; uniform vec3 uWaveColor[${WAVES}]; uniform float uLive, uTime, uEdge, uLevel;
+          float sGold, sCrack, sEdge; vec2 sUv; vec4 sFine;`)
         .replace('#include <map_fragment>', `
-          vec2 sP = vStone.xz; sUv = sP / ${(HALF * 2).toFixed(2)} + 0.5;
+          vec2 sP = vStone.xz; sUv = clamp(sP / ${(HALF * 2).toFixed(2)} + 0.5, 0.0, 1.0);
           vec4 sT = texture2D(uVeins, sUv), sBig = texture2D(uNoise, sP * 0.083 + 0.21); sFine = texture2D(uNoise, sP * 0.71);
           vec4 sGrain = texture2D(uNoise, sP * 2.3 + 0.4);
           sEdge = 0.5 * (length(dFdx(sP)) + length(dFdy(sP)));
-          // Abstand zum Aderrand, mit feinkörnig ausgefranster Kante
-          float fray = (sFine.g - 0.5) * 0.016 + (sGrain.g - 0.5) * 0.009;
-          sGold = ${REACH.toFixed(2)} - sT.r * ${SPAN.toFixed(2)} + fray; sCrack = ${REACH.toFixed(2)} - sT.g * ${SPAN.toFixed(2)} + fray * 0.35; sWhite = ${REACH.toFixed(2)} - sT.b * ${SPAN.toFixed(2)} + fray * 0.5;
-          float calm = 1.0 - smoothstep(1.5, 3.6, length((sP + vec2(0.0, 0.45)) / vec2(1.12, 1.0)));
-          float gold = 1.0 - smoothstep(-sEdge, sEdge, sGold), white = 1.0 - smoothstep(-sEdge, sEdge, sWhite), crack = 1.0 - smoothstep(0.0, sEdge * 1.5 + 0.004, sCrack);
-          // Grund: tiefes Schwarz mit rauchig braunen Schleiern
-          vec3 stone = mix(vec3(0.0120, 0.0112, 0.0135), vec3(0.0330, 0.0280, 0.0260), sT.a * (0.55 + 0.45 * sBig.a));
-          stone *= 0.86 + 0.28 * sGrain.b;
-          // Rostiger Saum um das Gold
-          stone += vec3(0.052, 0.025, 0.008) * exp(-max(sGold, 0.0) * 17.0) * (0.25 + 0.75 * sFine.r) * (1.0 - 0.5 * calm);
-          vec3 ore = mix(vec3(0.105, 0.058, 0.021), vec3(0.40, 0.255, 0.092), smoothstep(0.25, 0.85, sFine.a * 0.55 + sBig.g * 0.5));
-          ore = mix(ore, vec3(0.62, 0.48, 0.27), smoothstep(0.55, 0.95, sGrain.a) * 0.5) * (0.72 + 0.5 * smoothstep(0.0, -0.03, sGold));
-          float goldIn = gold * (0.22 + 0.78 * smoothstep(0.28, 0.72, sBig.r)) * (1.0 - 0.45 * calm);
-          vec3 lime = vec3(0.46, 0.45, 0.43) * (0.6 + 0.6 * sFine.b);
-          stone = mix(stone, vec3(0.26, 0.15, 0.05), crack * 0.17 * (1.0 - 0.8 * calm) * smoothstep(0.35, 0.7, sBig.g));
-          stone = mix(stone, ore, goldIn);
-          stone = mix(stone, lime, white * 0.62 * (0.35 + 0.65 * sFine.r) * (1.0 - 0.5 * calm));
+          float fray = (sFine.g - 0.5) * 0.016 + (sGrain.g - 0.5) * 0.009, inside = 1.0 - smoothstep(5.6, 6.4, length(sP));
+          sGold = ${REACH.toFixed(2)} - sT.r * ${SPAN.toFixed(2)} + fray; sCrack = ${REACH.toFixed(2)} - sT.g * ${SPAN.toFixed(2)} + fray * 0.35;
+          vec3 stone = texture2D(tStone, sP / ${TILE.toFixed(2)} + vec2(0.31, 0.12)).rgb;
+          // Die Adern, durch die später das Gold läuft, sind im Ruhezustand feine graubraune Striche wie im Bild
+          float vein = (1.0 - smoothstep(-sEdge, sEdge + 0.010, sGold + 0.012)) * (0.25 + 0.75 * smoothstep(0.35, 0.7, sBig.r)), hair = 1.0 - smoothstep(0.0, sEdge * 1.5 + 0.004, sCrack);
+          stone *= 1.0 - inside * (vein * vec3(0.20, 0.25, 0.28) + hair * 0.07 * smoothstep(0.4, 0.7, sBig.g) + 0.10 * exp(-max(sGold, 0.0) * 14.0) * sBig.g);
+          // Zur Lampe links hinten heller, nach vorn und rechts satter
+          vec2 toLamp = (sP - vec2(-1.9, uEdge + 0.6)) * vec2(0.8, 1.0); float fall = length(toLamp);
+          stone *= mix(vec3(1.07, 1.03, 0.98), vec3(0.80, 0.74, 0.68), smoothstep(0.0, 8.5, fall));
           diffuseColor.rgb = stone;`)
-        .replace('#include <roughnessmap_fragment>', `// Flach gesehen spiegelt die Politur schärfer (Fenster, Lampen), von oben bleibt sie weich
-          float flatView = pow(1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 2.0);
-          float roughnessFactor = mix(roughness, 0.07, smoothstep(0.15, 0.6, flatView)) + 0.10 * goldIn + 0.02 * (sGrain.b - 0.5);`)
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.35 * goldIn;')
-        .replace('#include <lights_fragment_begin>', '// Glanzlichter breiter als das Spiegelbild, sonst stehen Mond und Lampe als Punkt auf dem Tisch\nfloat sharp = material.roughness; material.roughness = max(sharp, 0.2);\n#include <lights_fragment_begin>\nmaterial.roughness = sharp;')
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          { // Glanz deckeln: Das Spiegelbild der Lampe soll schimmern, nicht das Schwarz zu Braun aufhellen
-            float graze = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0); vec3 g = reflectedLight.indirectSpecular; float l = dot(g, vec3(0.33)), cap = 0.010 + 0.5 * graze;
-            reflectedLight.indirectSpecular = mix(vec3(l), g, 0.4 + 0.5 * graze) * cap / (cap + l); reflectedLight.directSpecular *= 0.007 + 0.08 * graze;
-          }`)
         .replace('#include <opaque_fragment>', `
-          ${mirror ? `{ // Spiegelbild, weich über sechs Punkte gemittelt
-            vec4 m = uMirrorMatrix * vec4(vStone, 1.0); vec2 uv = m.xy / m.w + (sFine.rg - 0.5) * 0.004; vec4 c = vec4(0.0); vec2 st = uMirrorStep * 1.7;
-            c += texture2D(uMirror, uv) * 2.0; c += texture2D(uMirror, uv + st * vec2(1.0, 0.45)); c += texture2D(uMirror, uv + st * vec2(-1.0, -0.45)); c += texture2D(uMirror, uv + st * vec2(-0.45, 1.0)); c += texture2D(uMirror, uv + st * vec2(0.45, -1.0));
-            c /= 6.0; float f = 0.075 + 0.75 * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
-            outgoingLight = mix(outgoingLight, outgoingLight * 0.6, c.a * f) + min(c.rgb, vec3(4.0)) * f;
-          }` : ''}
+          { // Schimmer der Wandlampe auf der Politur und die gezeichnete Kante der Platte
+            vec2 g = (sP - vec2(-1.72, uEdge + 0.42)) / vec2(0.42, 0.62); float pool = exp(-dot(g, g)); outgoingLight += vec3(0.34, 0.19, 0.055) * pool * uLevel * (0.85 + 0.3 * sFine.a);
+            float rim = ${STONE_R.toFixed(1)} - length(vStone.xz - vec2(0.0, uEdge + ${STONE_R.toFixed(1)}));
+            outgoingLight = mix(outgoingLight, outgoingLight * 1.22 + 0.02 * uLevel, smoothstep(0.018, 0.03, rim) * (1.0 - smoothstep(0.055, 0.075, rim)));
+            outgoingLight *= mix(0.16, 1.0, smoothstep(0.006, 0.026, rim)) * mix(0.72, 1.0, smoothstep(0.07, 0.10, rim) + 1.0 - smoothstep(0.055, 0.07, rim));
+          }
           if (uLive > 0.5) {
-            vec4 way = texture2D(uArrival, sUv); vec3 glow = vec3(0.0);
+            float dusk = 0.0; vec4 way = texture2D(uArrival, sUv); vec3 glow = vec3(0.0);
+            // Für das Abdunkeln weich gemittelt, sonst zeichnen sich die Grenzen zwischen den Adern als Kanten ab
+            vec4 calm = way * 0.12; for (int k = 0; k < 11; k++) { float a = float(k) * 2.4; calm += texture2D(uArrival, sUv + vec2(cos(a), sin(a)) * 0.05 * sqrt((float(k) + 0.5) / 11.0)) * 0.08; }
             float flick = texture2D(uNoise, sP * 0.31 + vec2(uTime * 0.11, -uTime * 0.07)).g;
             for (int i = 0; i < ${WAVES}; i++) {
               vec4 w = uWave[i]; if (w.y <= 0.0) continue; // x Zeit 0..1, y Stärke, z Reichweite, w Tempo
-              float far = way[i] / w.z; if (far > 1.25) continue;
+              float far = way[i] / w.z; if (far > 1.25 && calm[i] / w.z > 1.25) continue;
               float age = w.x - w.w * pow(far, 1.3), rise = smoothstep(-0.012, 0.012, age); age = max(age, 0.0);
               float near = 1.0 - smoothstep(0.35, 1.15, far), end = 1.0 - smoothstep(0.62, 1.0, w.x);
               float head = rise * exp(-age * 38.0) * (0.3 + 0.7 * near), body = rise * exp(-age * 7.5) * near;
@@ -160,13 +143,16 @@ export class Marble {
               float line = 1.0 - smoothstep(-sEdge, sEdge + 0.006, sGold - 0.010 * head - 0.004 * body), hair = 1.0 - smoothstep(0.0, sEdge * 1.4 + 0.007, sCrack - 0.004 * head);
               float halo = exp(-max(min(sGold, sCrack + 0.03), 0.0) * 17.0) - 0.02;
               float core = 0.7 + 0.6 * sFine.a;
-              glow += w.y * end * (line * core * (tip * head * 1.75 + base * body * 1.25 + coal * ember * 1.5) + hair * core * (tip * head * 1.3 + base * body * 0.85 + coal * ember * 1.25) + max(halo, 0.0) * (base * (head * 0.2 + body * 0.12) + coal * ember * 0.09));
+              float farS = calm[i] / w.z, ageS = w.x - w.w * pow(farS, 1.3), nearS = 1.0 - smoothstep(0.35, 1.15, farS), on = smoothstep(-0.05, 0.06, ageS); ageS = max(ageS, 0.0);
+              dusk = max(dusk, inside * end * min(1.0, w.y) * on * nearS * (0.75 * exp(-ageS * 5.0) + 0.4 * exp(-ageS * 1.6)));
+              glow += inside * w.y * end * (line * core * (tip * head * 1.75 + base * body * 1.25 + coal * ember * 1.5) + hair * core * (tip * head * 1.3 + base * body * 0.85 + coal * ember * 1.25) + max(halo, 0.0) * (base * (head * 0.2 + body * 0.12) + coal * ember * 0.09));
             }
-            outgoingLight += glow;
+            // Rund um das Gold wird der helle Stein dunkel, sonst sähe man es nicht leuchten
+            outgoingLight = outgoingLight * (1.0 - 0.72 * min(1.0, dusk)) + glow;
           }
           #include <opaque_fragment>`)
     }
-    mat.customProgramCacheKey = () => `marmor-${mirror ? 1 : 0}`
+    mat.customProgramCacheKey = () => 'marmor'
   }
 
   /** Neue Welle ab einem Punkt. Sind alle Plätze belegt, weicht die am weitesten abgeklungene. */

@@ -24,8 +24,8 @@ export const pick = <T>(list: readonly T[]): T => list[Math.floor(shared() * lis
 export type QualityLevel = 'low' | 'medium' | 'high'
 export interface Quality { level: QualityLevel; /** Faktor für Partikelzahlen */ particles: number; pixelRatio: number; bloom: boolean; shadows: number }
 export const QUALITY: Record<QualityLevel, Quality> = {
-  low: { level: 'low', particles: 0.35, pixelRatio: 1.25, bloom: false, shadows: 512 },
-  medium: { level: 'medium', particles: 0.7, pixelRatio: 1.75, bloom: true, shadows: 1024 },
+  low: { level: 'low', particles: 0.35, pixelRatio: 1.6, bloom: false, shadows: 512 },
+  medium: { level: 'medium', particles: 0.7, pixelRatio: 3, bloom: true, shadows: 1024 },
   high: { level: 'high', particles: 1, pixelRatio: 2, bloom: true, shadows: 2048 },
 }
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches

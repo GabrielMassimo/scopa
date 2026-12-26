@@ -1,0 +1,103 @@
+import * as THREE from 'three'
+import word from '../../assets/salon/scopa-buchstaben.json'
+import digits from './zahlen.json'
+import { KEEP } from '../../stage/salon/pictures.ts'
+import { CREAM, DEEP, GRAIN, INK, OCHRE, RED, type V2 } from './paint.ts'
+import { V, type View } from './staging.ts'
+
+interface Outline { contours: V2[][]; holes: V2[][] }
+const LETTERS = (word as unknown as { letters: Record<string, Outline & { cx: number; cy: number }> }).letters, WIDTH = word.breite, HEIGHT = word.hoehe
+const DIGITS = (digits as unknown as { zeichen: Record<string, Outline & { breite: number }> }).zeichen
+
+/** Tiefe der Lettern und Lage des roten Schattens auf dem Schild: nach rechts unten (in Einheiten der Vorlage) */
+const DEPTH = 0.3, DROP: V2 = [0.05, -0.095], LINE = 0.019
+
+const area = (l: V2[]) => l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]!; return s + p[0] * q[1] - q[0] * p[1] }, 0)
+/** Umriss um `by` nach außen schieben. Bei Löchern (andersherum gewickelt) nach innen */
+function grow(l: V2[], by: number): V2[] {
+  return l.map((p, i) => {
+    const a = l[(i + l.length - 1) % l.length]!, b = l[(i + 1) % l.length]!, la = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, lb = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1
+    const n1: V2 = [(p[1] - a[1]) / la, -(p[0] - a[0]) / la], n2: V2 = [(b[1] - p[1]) / lb, -(b[0] - p[0]) / lb], m: V2 = [n1[0] + n2[0], n1[1] + n2[1]], len = Math.hypot(m[0], m[1]) || 1, k = by / Math.max(0.45, len / 2) / len
+    return [p[0] + m[0] * k, p[1] + m[1] * k]
+  })
+}
+/** Umrisse zu Körpern: Vorderseite, Rückseite, Wände. aT ist 0 vorn und 1 hinten */
+function prism(shapes: Outline[], color: (part: 'front' | 'back' | 'wall', nx: number, ny: number) => THREE.Color, spread = 0) {
+  const pos: number[] = [], col: number[] = [], at: number[] = [], idx: number[] = []
+  const put = (p: V2, t: number, c: THREE.Color) => { pos.push(p[0], p[1], 0); at.push(t); col.push(c.r, c.g, c.b); return at.length - 1 }
+  for (const s of shapes) {
+    const holes = s.holes.map((h) => grow(area(h) > 0 ? [...h].reverse() : h, spread))
+    s.contours.forEach((c, n) => {
+      const outer = grow(area(c) < 0 ? [...c].reverse() : c, spread), inner = n === 0 ? holes : [], all = [outer, ...inner].flat(), vec = (l: V2[]) => l.map((p) => new THREE.Vector2(...p))
+      const faces = THREE.ShapeUtils.triangulateShape(vec(outer), inner.map(vec))
+      for (const [part, t] of [['front', 0], ['back', 1]] as const) { const o = at.length; for (const p of all) put(p, t, color(part, 0, 0)); for (const f of faces) idx.push(o + f[0]!, o + f[t ? 2 : 1]!, o + f[t ? 1 : 2]!) }
+      for (const l of [outer, ...inner]) l.forEach((a, i) => {
+        const b = l[(i + 1) % l.length]!, len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, k = color('wall', (b[1] - a[1]) / len, -(b[0] - a[0]) / len), a0 = put(a, 0, k), a1 = put(a, 1, k), b0 = put(b, 0, k), b1 = put(b, 1, k)
+        idx.push(a0, a1, b0, b0, a1, b1)
+      })
+    })
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(at, 1)); g.setIndex(idx)
+  return g
+}
+/** Zwei Helligkeiten wie gemalt: rechts unten Schilderrot, alles andere tiefer */
+const sign = (face: THREE.Color) => (part: 'front' | 'back' | 'wall', nx: number, ny: number) => (part === 'front' ? face : part === 'wall' && nx * DROP[0] - ny * Math.abs(DROP[1]) > -0.02 ? RED : DEEP)
+
+export interface Letter {
+  /** Trägt Fläche und Tuscherand. Ort und Drehung in der Welt */
+  root: THREE.Group
+  /** Platz im Schriftzug, Welt */
+  home: THREE.Vector3
+  scale: THREE.Vector3
+  /** Halbe Breite und Höhe in der Welt */
+  half: V2
+  u: { uHome: { value: THREE.Vector2 }; uBack: { value: THREE.Vector4 }; uWipe: { value: number } }
+}
+const VERT = `attribute float aT; uniform vec2 uHome; uniform vec4 uBack; varying vec3 vC; varying vec2 vP;
+  void main(){ vC = color; vP = position.xy; vec3 p = position;
+    // Der Schatten fällt immer nach rechts unten wie auf dem Schild, egal wo der Buchstabe im Bild steht
+    p.xy += aT * (uBack.xy + uBack.z * (uHome + position.xy)); p.z -= aT * uBack.w;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`
+const FRAG = `uniform float uWipe; varying vec3 vC; varying vec2 vP; ${KEEP}${GRAIN} void main(){ if (vP.x * 0.35 + vP.y > uWipe) discard; gl_FragColor = vec4(keepPaint(vC * grain(vP)), 1.0); }`
+
+function make(shapes: Outline[], face: THREE.Color): Letter {
+  const u: Letter['u'] = { uHome: { value: new THREE.Vector2() }, uBack: { value: new THREE.Vector4(DROP[0], DROP[1], 0, DEPTH) }, uWipe: { value: 9 } }, opts = { uniforms: u, vertexColors: true, vertexShader: VERT, fragmentShader: FRAG }
+  const root = new THREE.Group(), body = new THREE.Mesh(prism(shapes, sign(face)), new THREE.ShaderMaterial(opts)), rim = new THREE.Mesh(prism(shapes, () => INK, LINE), new THREE.ShaderMaterial({ ...opts, side: THREE.BackSide }))
+  for (const m of [body, rim]) { m.frustumCulled = false; root.add(m) }
+  root.visible = false
+  return { root, home: V(), scale: V(1, 1, 1), half: [1, 1], u }
+}
+const moved = (l: V2[], x: number, y: number, k = 1): V2[] => l.map((p) => [p[0] * k + x, p[1] * k + y])
+
+/** Der Schriftzug wie auf dem Schild, aus fünf plastischen Lettern, und die Plakette 2ª, 3ª ... */
+export class Title {
+  readonly group = new THREE.Group()
+  readonly letters: Letter[] = []
+  private badges = new Map<number, Letter>()
+  constructor() {
+    for (const ch of 'SCOPA') { const s = LETTERS[ch]!; this.add(make([{ contours: s.contours.map((l) => moved(l, -s.cx, -s.cy)), holes: s.holes.map((l) => moved(l, -s.cx, -s.cy)) }], CREAM)) }
+    this.badge(2)
+  }
+  private add(l: Letter) { this.letters.push(l); this.group.add(l.root); return l }
+  /** Plakette zur zweiten, dritten ... Scopa: Ziffer und hochgestelltes a, in Ocker statt Creme */
+  badge(n: number): Letter {
+    const d = Math.min(9, Math.max(2, n)), old = this.badges.get(d); if (old) return old
+    const g = DIGITS[String(d)]!, a = DIGITS.a!, w = g.breite + 0.07 + a.breite * 0.44, ax = -w / 2 + g.breite + 0.07, bar: V2[] = [[ax, -0.12], [ax + a.breite * 0.44, -0.12], [ax + a.breite * 0.44, -0.02], [ax, -0.02]]
+    const l = make([{ contours: g.contours.map((c) => moved(c, -w / 2, -0.5)), holes: g.holes.map((c) => moved(c, -w / 2, -0.5)) }, { contours: a.contours.map((c) => moved(c, ax, 0.06, 0.44)), holes: a.holes.map((c) => moved(c, ax, 0.06, 0.44)) }, { contours: [bar], holes: [] }], OCHRE)
+    this.badges.set(d, l); this.group.add(l.root)
+    return l
+  }
+  /** Stellt den Schriftzug in die Bildebene: so breit wie dieser Anteil des Bildes, Unterkante an der Bildstelle `v`, um `tall` in die Höhe gezogen */
+  arrange(view: View, v: number, width: number, tall: number) {
+    const base = view.over(0.5, v, 0.45), k = (view.tall(base) * view.aspect * width) / WIDTH, mid = base.addScaledVector(view.up, (HEIGHT / 2) * k * tall)
+    const ex = V(), set = (l: Letter, x: number, y: number, kx: number, ky: number, w: number, h: number) => {
+      l.home.copy(mid).addScaledVector(view.right, x * k).addScaledVector(view.up, y * k * tall); l.scale.set(kx, ky, kx); l.half = [w * kx, h * ky]
+      ex.copy(l.home).sub(view.eye); l.u.uHome.value.set(ex.dot(view.right) / kx, ex.dot(view.up) / ky); l.u.uBack.value.z = (DEPTH * kx) / view.dist(l.home)
+      l.root.scale.copy(l.scale); l.root.position.copy(l.home); l.root.quaternion.copy(view.sheet)
+    }
+    'SCOPA'.split('').forEach((ch, i) => { const s = LETTERS[ch]!, xs = s.contours[0]!.map((p) => p[0]), ys = s.contours[0]!.map((p) => p[1]); set(this.letters[i]!, s.cx, s.cy, k, k * tall, (Math.max(...xs) - Math.min(...xs)) / 2, (Math.max(...ys) - Math.min(...ys)) / 2) })
+    for (const l of this.badges.values()) { set(l, 1.3, 0.94, k * 0.64, k * 0.64, 0.6, 0.5); l.home.addScaledVector(view.out, 0.1) }
+  }
+  reset() { for (const l of [...this.letters, ...this.badges.values()]) { l.root.visible = false; l.u.uWipe.value = 9 } }
+}

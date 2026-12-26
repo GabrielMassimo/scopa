@@ -23,7 +23,7 @@ export function installPart(): HTMLElement | null {
   if (framed() || standalone() || !document.querySelector('link[rel=manifest]')) return null
   const ios = isIos(), o = offer
   if (!ios && !o) return null
-  return h('section', { class: 'teil' }, h('h3', null, 'Als App'),
+  return h('section', null, h('h3', null, 'Als App'),
     h('p', null, ios ? 'Tippe in Safari auf Teilen (in neueren Fassungen hinter den drei Punkten) und dann auf „Zum Home-Bildschirm“. Danach startet Scopa im Vollbild und läuft auch ohne Internet.' : 'Scopa lässt sich installieren, startet dann im eigenen Fenster und läuft auch ohne Internet.'),
-    o ? button('Installieren', () => { void o.prompt().catch(() => {}); offer = null }, 'plakette leise') : null)
+    o ? button('Installieren', () => { void o.prompt().catch(() => {}); offer = null }, 'blatt-verweis') : null)
 }

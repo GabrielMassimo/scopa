@@ -104,24 +104,3 @@ export function burst(fx: Pick<Fx, 'stage' | 'clock'>, o: BurstOptions): Promise
   stage.scene.add(p)
   return clock.tween(end, (t) => { m.uniforms.uT!.value = t * end; m.uniforms.uScale!.value = scaleOf() }).then(() => { stage.scene.remove(p); g.dispose(); m.dispose() })
 }
-
-/** Leuchtender Ring, der sich flach auf dem Tisch (oder zur Kamera gedreht) ausbreitet */
-export function ring(fx: Pick<Fx, 'stage' | 'clock'>, at: THREE.Vector3, color: THREE.ColorRepresentation | THREE.Color, o: { size?: number; dur?: number; width?: number; intensity?: number; facing?: boolean; delay?: number } = {}): Promise<void> {
-  const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color(color).multiplyScalar(o.intensity ?? 2) }, uW: { value: o.width ?? 0.12 } },
-    vertexShader: `varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform float uT, uW; uniform vec3 uC; varying vec2 vP; void main(){ float r = length(vP), e = (r - uT * (1.0 - uW)) / uW; float a = exp(-e * e * 3.0) * step(r, 1.0) * pow(1.0 - uT, 1.3); a += 0.12 * (1.0 - uT) * smoothstep(uT, 0.0, r); gl_FragColor = vec4(uC, a); }`,
-  })
-  const g = new THREE.PlaneGeometry(2, 2), mesh = new THREE.Mesh(g, m), size = o.size ?? 2
-  mesh.position.copy(at); mesh.scale.setScalar(size); mesh.renderOrder = 15; mesh.visible = false
-  if (o.facing) mesh.quaternion.copy(fx.stage.rig.camera.quaternion); else mesh.rotation.x = -Math.PI / 2
-  fx.stage.scene.add(mesh)
-  return fx.clock.wait(o.delay ?? 0).then(() => { mesh.visible = true; return fx.clock.tween(o.dur ?? 0.7, (t) => { m.uniforms.uT!.value = 1 - (1 - t) ** 2.4 }) }).then(() => { fx.stage.scene.remove(mesh); g.dispose(); m.dispose() })
-}
-/** Glühende Farbe: Farbton mal Stärke */
-export const hot = (hex: THREE.ColorRepresentation, k = 3) => new THREE.Color(hex).multiplyScalar(k)
-export const COL = {
-  gold: hot('#ffb53a', 2.6), goldPale: hot('#ffe2a0', 2.2), ember: hot('#ff6a1f', 3), lava: hot('#ff3a10', 3.5), steel: hot('#bcd4ff', 2.6),
-  wine: new THREE.Color('#7d0f1e'), wineDeep: new THREE.Color('#4d0812'), leaf: new THREE.Color('#2f6b36'), wood: new THREE.Color('#8a5a30'), zagara: new THREE.Color('#fff6ea'),
-}

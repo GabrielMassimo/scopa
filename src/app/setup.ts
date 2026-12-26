@@ -3,10 +3,11 @@ import { createAudio } from '../audio/audio.ts'
 import { makeCards } from '../cards/card.ts'
 import { Layout } from '../cards/layout.ts'
 import { loadCardTextures } from '../cards/textures.ts'
-import { prepareCount, prepareLetters } from '../count/kit.ts'
+import { countShadows, prepareCount, prepareLetters } from '../count/kit.ts'
 import type { QualityLevel } from '../core/util.ts'
-import { warmCapture } from '../fx/capture.ts'
 import type { Fx } from '../fx/context.ts'
+import type { GuestId } from '../stage/salon/pictures.ts'
+import { prepareFrames } from '../fx/lay/frame.ts'
 import { warm } from '../fx/lay/kit.ts'
 import { prepareScopa } from '../fx/scopa.ts'
 import { prepareSettebello } from '../fx/settebello.ts'
@@ -31,7 +32,7 @@ export async function setup(host: HTMLElement, level: QualityLevel, onProgress?:
   report('room', 0); await breathe()
   let parts = 0
   const world = await createWorld(stage, () => { report('room', (++parts / 4) * 0.85); return breathe() })
-  prepareLetters(); report('room', 1); await breathe()
+  prepareLetters(); await world.ready; report('room', 1); await breathe()
   stage.scene.add(world.group); stage.scene.environment = world.environment
   const cards = makeCards(tex, stage.clock), layout = new Layout()
   for (const c of cards) { c.root.position.set(0, -20, 0); stage.scene.add(c.root) }
@@ -51,10 +52,11 @@ export async function setup(host: HTMLElement, level: QualityLevel, onProgress?:
   return { stage, clock: stage.clock, cards, tex, layout, audio, world, labels: new Labels(stage, host), light }
 }
 /** Programme und Bauteile aller Effekte vorab anlegen, damit später nichts ruckelt */
-export async function warmUp(fx: Fx) {
+export async function warmUp(fx: Fx, first: GuestId = 'turi') {
+  if (!fx.world.guest.id) { await fx.world.guest.load(first); fx.world.guest.seat(first) }
   const { renderer, scene, rig, post } = fx.stage
-  const steps = [warm, warmCapture, prepareSettebello, prepareScopa, prepareCount]
-  for (const [i, f] of steps.entries()) { f(fx); report('effects', (i + 1) / 6); await breathe() }
+  const steps = [prepareFrames, warm, prepareSettebello, prepareScopa, prepareCount]
+  for (const [i, f] of steps.entries()) { f(fx); report('effects', (i + 1) / (steps.length + 1)); await breathe() }
   // Mit gesetztem Zielbild, sonst passt der Farbraum nicht und three übersetzt beim ersten Bild alles noch einmal
   const old = renderer.getRenderTarget()
   renderer.setRenderTarget(post.target)
@@ -64,9 +66,9 @@ export async function warmUp(fx: Fx) {
   report('effects', 1)
   // Bilder auf die Grafikeinheit legen statt beim ersten Aufdecken
   await fx.tex.upload((p) => report('memory', p))
-  // Einmal mit einer Münze zeichnen: Ihr Schatten braucht ein eigenes Programm. Danach jedes Programm einmal abfragen, sonst wartet das Spiel beim ersten Auftritt
-  const { coins } = kitOf(fx), n = coins.count
-  coins.count = 1; scene.add(coins); fx.stage.stirred = true; fx.stage.step(0); coins.removeFromParent(); coins.count = n
+  // Einmal mit Münzen und Waage zeichnen: Ihre Schatten brauchen eigene Programme. Danach jedes Programm einmal abfragen, sonst wartet das Spiel beim ersten Auftritt
+  const { coins } = kitOf(fx), n = coins.count, probe = countShadows()
+  coins.count = 1; scene.add(coins, probe); fx.stage.stirred = true; fx.stage.step(0); coins.removeFromParent(); probe.removeFromParent(); coins.count = n
   const programs = (renderer.info.programs ?? []) as unknown as { isReady(): boolean; getUniforms(): unknown; getAttributes(): unknown }[]
   for (let i = 0; i < 60 && programs.some((p) => !p.isReady()); i++) await new Promise((ok) => setTimeout(ok, 50))
   for (const p of programs) { p.getUniforms(); p.getAttributes() }

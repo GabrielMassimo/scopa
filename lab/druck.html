@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /><title>Scopa – Druckwerkstatt</title>
+<link rel="stylesheet" href="/src/ui/styles.css" />
+<style>
+  /* Nur Laborseite: Musterblatt des Baukastens auf dem Marmortisch */
+  html, body { overflow: auto; height: auto; background: var(--marmor); color: var(--tusche); }
+  body { background: url('../src/assets/salon/marmor.webp') 0 0 / 900px, var(--marmor); font: 700 16px/1.25 var(--klein); padding: 26px 34px 60px; }
+  h2 { font: 400 27px/1 var(--schild); margin: 34px 0 14px; } h2:first-child { margin-top: 0; }
+  .zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 22px 30px; }
+  figure { display: grid; justify-items: center; gap: 12px; align-content: end; } figcaption { font-size: 15px; }
+  .nacht { background: #1b0e08; color: var(--papier); padding: 20px 24px; margin: 20px -10px 0; }
+  .zettel { width: 330px; padding: 18px 20px 20px; } .zettel h3 { font: 400 38px/0.9 var(--schild); }
+  .fliess { width: 150px; height: 74px; display: grid; place-items: center; }
+
+  /* Beispiel Wertmarke: ein Knopf, darin zwei Dinge, die an der Lochreihe zusammenhängen */
+  .marke { --e: 1px; display: inline-flex; width: 296px; height: 68px; text-align: left; rotate: -1.6deg; }
+  .marke .stand { flex: 0 0 66px; display: grid; place-items: center; font: 400 30px/1 var(--schild); padding-top: 6px; }
+  .marke .abschnitt { flex: 1; padding: 7px 0 0 16px; font: 400 42px/0.92 var(--lettern); } .marke small { display: block; font: 700 17px/1 var(--klein); }
+
+  /* Beispiel Kassenzettel: Blatt und roter Abschnitt untereinander */
+  .conto { width: 340px; rotate: -1.2deg; } .conto > .ding { display: block; width: 100%; --hub-x: 6px; --hub-y: 8px; }
+  .conto .blattpapier { padding: 22px 20px 14px; } .conto h3 { font: 400 46px/0.9 var(--schild); display: inline-block; margin-right: 16px; }
+  .conto table { width: 100%; border-collapse: collapse; margin-top: 10px; } .conto th { text-align: left; font: 400 23px/0.95 var(--schild); padding: 10px 0 4px; } .conto th small { display: block; font: 700 16px/1 var(--klein); }
+  .conto td { width: 72px; text-align: center; font: 400 33px/1 var(--lettern); } .conto td span { display: inline-block; }
+  .conto .weiter { height: 72px; padding: 6px 22px 0; text-align: left; font: 400 46px/1 var(--lettern); }
+
+  /* Beispiel Zündholzschachtel: --k ist der Maßstab, alles sitzt in Bruchteilen davon */
+  .holz { --k: 1; display: block; width: calc(var(--b) * var(--k) * 1px); height: calc((var(--h) + var(--d)) * var(--k) * 1px); --b: 112; --h: 70; --d: 10; cursor: pointer; } .holz.mittel { width: calc(86px * var(--k)); height: calc(99px * var(--k)); }
+  .holz :is(b, small) { position: absolute; font: 400 calc(18px * var(--k))/0.86 var(--schild); } .holz small { font: 700 calc(15px * var(--k))/1 var(--klein); }
+  .leicht b { left: 7%; top: 15%; font-size: calc(21px * var(--k)); } .leicht small { left: 7%; top: 44%; } .schwer b { left: 50.5%; top: 13%; width: min-content; } .schwer small { left: 50.5%; top: 54%; }
+  .mittel b { left: 0; right: 0; top: 57.5%; text-align: center; font-size: calc(16.5px * var(--k)); line-height: 1; } .mittel small { left: 0; right: 0; bottom: 12.5%; text-align: center; }
+  .schachtel { width: 316px; height: 144px; rotate: -3deg; --hub-x: 6px; --hub-y: 7px; } .schachtel h1 { position: absolute; left: 13px; top: 4px; width: 290px; margin: 0; } .schachtel p { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font: 400 21px/25px var(--lettern); color: var(--tusche); }
+  .blase { width: 138px; height: 66px; display: grid; place-items: center; text-align: center; font: 400 28px/0.8 var(--schild); padding-top: 7px; --schattenfarbe: var(--rot); --schattendichte: 1; }
+  .gross { min-height: 44px; font-size: 40px; font-family: var(--lettern); font-weight: 400; line-height: 1; }
+</style>
+</head>
+<body><script type="module" src="./druck.ts"></script></body>
+</html>

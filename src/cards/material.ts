@@ -56,7 +56,8 @@ function patch(m: THREE.MeshStandardMaterial, u: CardUniforms, kind: 'face' | 'b
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vCard; uniform float uGold, uMelt, uBurn, uTone, uTime; uniform vec3 uRim, uBurnColor; float cGold = 0.0, cHot = 0.0;\n${NOISE}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
+      // Etwas feinere Verkleinerungsstufe als üblich: Die feinen Drucklinien bleiben auf dem Handy scharf
+      .replace('#include <map_fragment>', `${kind === 'edge' ? '' : 'diffuseColor *= texture2D(map, vMapUv, -0.7);'}
         ${kind === 'face' && gold ? `{ // Gelbe Druckfarbe der Ori wird zu Blattgold. Nur das warme Münzgold (make-cards.mjs, INK.gold), nicht Stoffgelb und Haut:
           // das Verhältnis der Farben entscheidet, damit es auch an weichen Kanten zu Schwarz stimmt.
           vec3 c = diffuseColor.rgb; float gr = c.g / max(c.r, 0.002), br = c.b / max(c.r, 0.002);
@@ -78,8 +79,12 @@ function patch(m: THREE.MeshStandardMaterial, u: CardUniforms, kind: 'face' | 'b
           diffuseColor.rgb = mix(diffuseColor.rgb, g, cMelt); cGold = max(cGold, cMelt);
         }
         diffuseColor.rgb *= uTone;`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.27, cGold);`)
-      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.72, cGold);`)
+      // Papier unter der Lampe: Lichter weich auslaufen lassen, damit Weiß nicht glüht und Druckfarben nicht ausbleichen
+      .replace('#include <opaque_fragment>', `if (uGold + uMelt + uBurn < 0.001) { float top = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+          if (top > 0.9) outgoingLight *= (0.9 + 0.16 * (1.0 - exp(-(top - 0.9) / 0.16))) / top; }
+        #include <opaque_fragment>`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.5, cGold);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.45 * (1.0 - smoothstep(1.3, 2.2, uTone)), cGold);`) // stark aufgehellt (uTone) würde Metall die Farbe umkehren
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float fres = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.5);
         vec2 ed = min(vCard, 1.0 - vCard) * vec2(1.0, 1.62); float frame = 1.0 - smoothstep(0.0, 0.07, min(ed.x, ed.y));
@@ -92,8 +97,8 @@ function patch(m: THREE.MeshStandardMaterial, u: CardUniforms, kind: 'face' | 'b
 }
 
 export function makeCardMaterials(face: THREE.Texture, back: THREE.Texture, gold: boolean, u: CardUniforms) {
-  const f = new THREE.MeshStandardMaterial({ map: face, roughness: 0.5, metalness: 0, envMapIntensity: 0.75 })
-  const b = new THREE.MeshStandardMaterial({ map: back, roughness: 0.48, metalness: 0, envMapIntensity: 0.75 })
+  const f = new THREE.MeshStandardMaterial({ map: face, roughness: 0.86, metalness: 0, envMapIntensity: 0.6 })
+  const b = new THREE.MeshStandardMaterial({ map: back, roughness: 0.82, metalness: 0, envMapIntensity: 0.6 })
   const e = new THREE.MeshStandardMaterial({ color: 0xe9e0cf, roughness: 0.8 })
   patch(f, u, 'face', gold); patch(b, u, 'back', false); patch(e, u, 'edge', false)
   return [f, b, e] as const

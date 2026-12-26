@@ -1,39 +1,88 @@
-// Werkzeug der Auszählung: Anzeige an der Kamera, Karten bewegen, Einstellungen, Überspringen, Aufräumen.
+// Werkzeug der Auszählung: feste Kamera als Zeichenbrett, Karten bewegen, Zählwerke, Schild, Überspringen, Aufräumen.
 import * as THREE from 'three'
 import type { SoundName } from '../audio/audio.ts'
 import type { CardView, Pose } from '../cards/card.ts'
 import { type Ease, inBack, inCubic, inOutCubic, inQuad, linear, outBack, outCubic } from '../core/ease.ts'
-import { clamp, lerp, reducedMotion, rnd } from '../core/util.ts'
+import { clamp, lerp, rnd } from '../core/util.ts'
 import type { Fx } from '../fx/context.ts'
-import { burst, ring, type BurstOptions } from '../fx/particles.ts'
+import { burst } from '../fx/particles.ts'
 import type { CardId, Player } from '../game/types.ts'
 import type { Shot } from '../stage/camera.ts'
-import { Counter, coinGeometry, glyph, metal, word, wordWidth } from './letters.ts'
-import { Balance, Cone, Mark } from './props.ts'
+import { warmFireworks } from './fireworks.ts'
+import { Counter, glyph, word } from './letters.ts'
+import { CREAM, OCHRE, PETROL, RED } from './paint.ts'
+import { Balance, coinGeometry, Coins, Puffs, Rays, Ribbon, Spot, star } from './props.ts'
 import type { CountInfo } from './show.ts'
+import { Sign, warmPlate } from './sign.ts'
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
-/** Seite im Bild: Gegner links, Mensch rechts */
-export const sideOf = (p: Player) => (p === 0 ? 1 : -1)
+/** Seite im Bild: Mensch links, Gegner rechts, wie auf Kellnerblock und Kassenzettel */
+export const sideOf = (p: Player) => (p === 0 ? -1 : 1)
 export const BOTH: readonly Player[] = [0, 1]
-export const TINT: [THREE.Color, THREE.Color] = [new THREE.Color(1, 0.62, 0.16), new THREE.Color(1, 0.2, 0.07)]
-export const PALE = new THREE.Color(0.9, 0.82, 0.66)
 /** Tonleiter fürs Hochzählen: Dur-Fünfton, in Halbtönen */
 const SCALE = [0, 2, 4, 7, 9]
 export const tone = (i: number) => 2 ** ((12 * Math.floor(i / 5) + SCALE[i % 5]!) / 12)
+/** Papierschnipsel in Plakatfarben */
+export const SNIPS = [CREAM, RED, OCHRE, PETROL].map((c) => new THREE.Color(c))
+/** Karten auf der Bühne sind heller als der gedimmte Raum, als läge ein Verfolger auf ihnen */
+export const LIT = 1.65
+/** Raumlicht während der Show */
+export const DUSK = 0.5
 /** Kürzel für Karten außer Sicht */
 const AWAY = -20
-/** Schleier: einmal angelegt, damit die Grafik ihn nicht nach jeder Runde neu übersetzt */
-const SHEET = new THREE.PlaneGeometry(1, 1), SHADE = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, fog: false, uniforms: { uK: { value: 0 }, uTop: { value: 0.3 }, uLow: { value: 0.3 }, uSide: { value: 0 } },
-  vertexShader: 'varying vec2 vP; void main(){ vP = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform float uK, uTop, uLow, uSide; varying vec2 vP; void main(){
-    float a = max(0.86 * smoothstep(1.0 - uTop, 1.0 - uTop * 0.45, vP.y), (1.0 - uSide) * 0.84 * smoothstep(uLow, uLow * 0.45, vP.y));
-    float d = abs(vP.x - 0.5) * 2.0; a = max(a, uSide * 0.72 * smoothstep(0.42, 0.72, d));
-    gl_FragColor = vec4(0.004, 0.005, 0.008, a * uK); }`,
-})
 /** So schnell läuft eine Nummer zu Ende, wenn der Spieler tippt */
 const RUSH = 16
+/** Tuschekontur der Münzen in der Anzeige, die nah vor der Kamera hängt */
+const HUD_LINE = 0.0062
+const X = V(1, 0, 0), RAD = Math.PI / 180
+
+/** Die feste Kamera als Zeichenbrett: Bildpunkte werden zu Orten auf dem Tisch. Die Dinge richten sich nach dem Blick, nie umgekehrt, sonst reißt die Kulisse. */
+export class Board {
+  readonly out: THREE.Vector3
+  readonly up: THREE.Vector3
+  /** Blick nach unten in Grad */
+  readonly pitch: number
+  private shot: Shot
+  private w: number
+  private h: number
+  private tan: number
+  constructor(shot: Shot, w: number, h: number) {
+    this.shot = shot; this.w = w; this.h = h; this.tan = Math.tan(shot.fov * RAD / 2)
+    this.out = shot.pos.clone().sub(shot.look).normalize(); this.up = V(0, 1, 0).addScaledVector(this.out, -this.out.y).normalize(); this.pitch = Math.asin(this.out.y) / RAD
+  }
+  /** Ort in Höhe `lift` über dem Tisch, der unter diesem Bildpunkt liegt */
+  ground(x: number, y: number, lift = 0) {
+    const d = this.out.clone().negate().addScaledVector(X, ((2 * x) / this.w - 1) * this.tan * (this.w / this.h)).addScaledVector(this.up, (1 - (2 * y) / this.h) * this.tan)
+    return this.shot.pos.clone().addScaledVector(d, (lift - this.shot.pos.y) / d.y)
+  }
+  /** Bildpunkte je Einheit an diesem Ort */
+  px(at: THREE.Vector3) { return this.h / (2 * this.tan * this.shot.pos.clone().sub(at).dot(this.out)) }
+}
+
+export interface FaceOptions { scale?: number; roll?: number; tilt?: number; down?: boolean }
+/** Schräge Bühne auf dem Tisch wie in einem Aufklappbuch: Was darauf steht, sieht die Kamera im Winkel `view` statt steil von oben. */
+export class Stand {
+  readonly quat: THREE.Quaternion
+  readonly base: THREE.Vector3
+  readonly size: number
+  private face: THREE.Quaternion
+  constructor(board: Board, base: THREE.Vector3, view: number, size = 1) {
+    this.base = base; this.size = size
+    this.quat = new THREE.Quaternion().setFromAxisAngle(X, -(board.pitch - view) * RAD)
+    this.face = new THREE.Quaternion().setFromAxisAngle(X, (90 - board.pitch) * RAD)
+  }
+  at(x: number, y: number, z = 0) { return V(x, y, z).multiplyScalar(this.size).applyQuaternion(this.quat).add(this.base) }
+  /** Lage einer Karte, die gerade in die Kamera schaut */
+  facing(x: number, y: number, z = 0, o: FaceOptions = {}): Pose {
+    const q = this.face.clone()
+    if (o.tilt) q.multiply(new THREE.Quaternion().setFromAxisAngle(X, o.tilt))
+    if (o.roll) q.multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), o.roll))
+    if (o.down) q.multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.PI))
+    return { pos: this.at(x, y, z), quat: q, scale: (o.scale ?? 1) * this.size }
+  }
+  /** Ding auf die Schräge stellen. `lie` 1 = zum Betrachter umgelegt, 0 = aufgeklappt */
+  put(o: THREE.Object3D, lie = 0) { o.position.copy(this.base); o.quaternion.setFromAxisAngle(X, lie * 1.5).multiply(this.quat); o.scale.setScalar(this.size); return o }
+}
 
 export interface GoOptions {
   delay?: number; dur?: number; ease?: Ease; arc?: number; spin?: number; flip?: number; bend?: number
@@ -52,6 +101,8 @@ export class Kit {
   /** Hängt an der Kamera: 1 Einheit = 1 CSS-Pixel, Mitte = Bildmitte, y nach oben */
   readonly hud = new THREE.Group()
   readonly counters: [Counter, Counter]
+  readonly sign: Sign
+  board!: Board
   /** Der Spieler hat getippt, die laufende Nummer rennt zu Ende */
   fast = false
   /** Karten in Bewegung oder auf der Bühne */
@@ -61,115 +112,86 @@ export class Kit {
   private open = true
   private base = 1
   private boosted = 1
-  private rideTo: (() => Partial<Shot>) | null = null
   private owners = new Map<CardView, symbol>()
   private ticks = new Set<(dt: number) => void>()
   private loose = new Set<Promise<unknown>>()
-  private title: THREE.Group | null = null
   private layer = document.createElement('div')
-  private sub = document.createElement('div')
   private plates: [HTMLElement, HTMLElement]
   private coins: Coin[] = []
-  private coinMesh: [THREE.InstancedMesh, THREE.InstancedMesh]
+  private coinMesh: [Coins, Coins]
   private off: (() => void)[] = []
-  /** Schleier hinter Titel und Zählwerken, damit sie vor jedem Hintergrund stehen */
-  private shade = new THREE.Mesh(SHEET, SHADE)
   private tickCount = 0
   /** Letzte Ruhelage je Karte, falls sich mittendrin das Bildformat ändert */
   private last = new Map<CardView, Pose>()
 
   constructor(fx: Fx, info: CountInfo) {
     this.fx = fx; this.info = info
-    this.counters = [new Counter(metal('gold', 1.15), metal('messing')), new Counter(metal('rot', 1.2), metal('messing'))]
-    this.hud.add(...this.counters.map((c) => c.group))
+    this.counters = [new Counter('creme'), new Counter('rot')]
     const room = Math.max(1, info.score.total[0], info.score.total[1]) + 12
-    this.coinMesh = [this.coinMeshOf(0, room), this.coinMeshOf(1, room)]
-    this.hud.add(...this.coinMesh, this.shade)
-    SHADE.uniforms.uK!.value = 0; this.shade.position.z = -70; this.shade.renderOrder = 5; this.shade.frustumCulled = false
+    this.coinMesh = [new Coins(0, room, HUD_LINE), new Coins(1, room, HUD_LINE)]
+    this.hud.add(...this.counters.map((c) => c.group), ...this.coinMesh.map((c) => c.group))
     this.layer.className = 'count'; this.layer.setAttribute('aria-hidden', 'true')
-    this.sub.className = 'count-sub'
     this.plates = BOTH.map((p) => { const d = document.createElement('div'), s = document.createElement('span'); d.className = `count-name p${p}`; s.textContent = info.names[p]; d.append(s); return d }) as unknown as [HTMLElement, HTMLElement]
-    this.layer.append(this.sub, ...this.plates); this.layer.style.opacity = '0'
+    this.layer.append(...this.plates); this.layer.style.opacity = '0'
     fx.labels.el.after(this.layer)
-    fx.stage.scene.add(this.set, fx.stage.rig.camera); fx.stage.rig.camera.add(this.hud)
+    this.sign = new Sign(this)
+    fx.stage.scene.add(this.set, this.sign.group, fx.stage.rig.camera); fx.stage.rig.camera.add(this.hud)
     this.off.push(fx.clock.onTick((dt) => this.tick(dt)))
     this.fit()
-    // Übersetzen, solange noch nichts davon zu sehen ist
-    const cone = new Cone(), mark = new Mark(1), all = new THREE.Group(); all.add(cone.mesh, mark.mesh, this.hud)
-    this.warm(all); fx.stage.rig.camera.add(this.hud); cone.dispose(); mark.dispose()
   }
-  coinMeshOf(p: Player, n: number) {
-    const m = new THREE.InstancedMesh(coinGeometry(), p === 0 ? [metal('messing', 1.2), metal('gold', 1.05)] : [metal('kupfer', 0.95), metal('kupfer', 1.25)], n)
-    m.count = 0; m.frustumCulled = false
-    return m
-  }
-  /** Programme schon übersetzen lassen, bevor `o` gebraucht wird */
-  warm(o: THREE.Object3D) {
-    const { renderer, scene, rig, post } = this.fx.stage, before = renderer.getRenderTarget()
+  /** Programme schon übersetzen und Schriften laden lassen, bevor sie gebraucht werden */
+  warm() {
+    // Auf der Leinwand des Schilds lädt der Browser sie nicht von selbst
+    void document.fonts.load(`700 20px ${this.face}`).catch(() => {})
+    const { renderer, scene, rig, post } = this.fx.stage, before = renderer.getRenderTarget(), all = new THREE.Group()
+    const ribbon = new Ribbon(1), rays = new Rays(RED, OCHRE), spot = new Spot(), puffs = new Puffs(1)
+    all.add(ribbon.mesh, rays.group, spot.mesh, puffs.mesh, star(), star(true), new Balance(1.24).group, word('1', 'creme'), word('1', 'rot'), warmPlate(), this.hud, warmFireworks())
     renderer.setRenderTarget(post.target)
-    try { renderer.compile(o, rig.camera, scene) } catch { /* dann eben beim ersten Zeichnen */ }
+    try { renderer.compile(all, rig.camera, scene) } catch { /* dann eben beim ersten Zeichnen */ }
     renderer.setRenderTarget(before)
+    rig.camera.add(this.hud); for (const o of [ribbon, spot, puffs]) o.dispose()
   }
 
   // ---------- Bild ----------
   get w() { return this.fx.stage.width }
   get h() { return this.fx.stage.height }
   get wide() { return this.w > this.h * 0.95 }
+  /** Schrift der Sätze */
+  get face() { return getComputedStyle(this.layer).fontFamily || 'serif' }
   /** Plätze der Anzeige in CSS-Pixeln von oben links */
   get ui() {
     const { w, h, wide } = this
     if (!wide) {
-      const tight = h < 740
-      return { title: { y: tight ? 96 : 106, h: tight ? 34 : 42 }, sub: tight ? 136 : 152, stage: { x: 0.04 * w, y0: tight ? 172 : 200, y1: h - (tight ? 206 : 236) }, digit: { x: w * 0.25, y: h - (tight ? 152 : 172), h: tight ? 54 : 64 }, name: h - (tight ? 98 : 116), coin: h - (tight ? 56 : 70), r: 9.5 }
+      const f = clamp(Math.min(w / 402, h / 874), 0.78, 1.6)
+      return { top: h * 0.36 + 16, foot: h - 236 * f, digit: { x: w * 0.25, y: h - 176 * f, h: 68 * f }, name: h - 116 * f, coin: h - 72 * f, r: 11 * f, big: 42 * f, font: 21 * f }
     }
-    const k = clamp(h / 760, 0.5, 1.15), side = Math.min(0.37 * w, 0.72 * h)
-    const ty = 60 + 44 * k, th = 58 * k, sub = ty + th / 2 + 13 + 8 * k
-    return { title: { y: ty, h: th }, sub, stage: { x: w / 2 - side + 95 * k, y0: sub + 14 + 12 * k, y1: h - Math.max(34 * k, 46) }, digit: { x: w / 2 - side, y: h * 0.52, h: 104 * k }, name: h * 0.52 + 92 * k, coin: h * 0.52 + 134 * k, r: 12 * Math.max(0.75, k) }
+    const k = clamp(h / 760, 0.5, 1.15), side = Math.min(0.31 * w, 0.53 * h)
+    return { top: h * 0.41 + 16 * k, foot: h - 62 * k, digit: { x: w / 2 - side, y: h * 0.545, h: 104 * k }, name: h * 0.545 + 88 * k, coin: h * 0.545 + 134 * k, r: 14 * k, big: 50 * k, font: 27 * k }
   }
-  /** Im Hochformat steht die Kamera etwas rechts, damit die Espressotasse vorn links nichts verdeckt (Grad) */
-  get aside() { return this.wide ? 0 : 15 }
   /** x einer Seite in Pixeln */
-  sideX(p: Player) { const x = this.ui.digit.x; return p === 1 ? x : this.w - x }
+  sideX(p: Player) { const x = this.ui.digit.x; return p === 0 ? x : this.w - x }
   /** Pixel von oben links in Einheiten der Anzeige */
   px(x: number, y: number, z = 0) { return V(x - this.w / 2, this.h / 2 - y, z) }
+  /** Schräge Bühne, deren Fuß bei diesem Bildpunkt steht (x ab Bildmitte). `size` in Bildpunkten je Einheit, `lift` hebt sie vom Tisch, ohne dass sich das Bild ändert */
+  stand(x: number, y: number, view: number, size: number, lift = 0) { const at = this.board.ground(this.w / 2 + x, y, lift); return new Stand(this.board, at, view, size / this.board.px(at)) }
   private fit() {
-    const cam = this.fx.stage.rig.camera, D = 5
+    const rig = this.fx.stage.rig, D = 5, u = this.ui
+    this.board = new Board(rig.shotFor('spiel'), this.w, this.h)
     this.hud.position.z = -D
-    this.hud.scale.setScalar((2 * D * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / this.h)
-    const u = this.ui, su = this.shade.material.uniforms, g = this.title
-    if (g) { g.scale.setScalar(Math.min(u.title.h, (Math.min(this.w, 900) - 56) / (g.userData.wide as number))); g.position.copy(this.px(this.w / 2, u.title.y)) }
-    this.sub.style.transform = `translate(-50%, ${u.sub - 13 + this.subLow}px)`
-    this.shade.scale.set(this.w * 1.12, this.h * 1.12, 1)
-    su.uTop!.value = (u.sub + 60) / this.h; su.uLow!.value = 1 - (u.digit.y - u.digit.h) / this.h; su.uSide!.value = this.wide ? 1 : 0
+    this.hud.scale.setScalar((2 * D * Math.tan(THREE.MathUtils.degToRad(rig.camera.fov / 2))) / this.h)
+    // Das Schild steht knapp vor der Tischkante
+    const at = this.board.ground(this.w / 2, this.h * (this.wide ? 0.41 : 0.36) + (this.wide ? 12 : 9)), g = this.sign.group
+    g.position.copy(at); g.quaternion.setFromAxisAngle(X, -this.board.pitch * RAD); g.scale.setScalar(1 / this.board.px(at))
+    this.layer.style.setProperty('--name', `${u.font.toFixed(1)}px`)
     for (const p of BOTH) {
       this.counters[p].scaleTo(u.digit.h); this.counters[p].group.position.copy(this.px(this.sideX(p), u.digit.y + this.sink))
       this.plates[p].style.transform = `translate(${this.sideX(p)}px, ${u.name}px) translate(-50%, -50%)`
     }
   }
-  /**
-   * Kamera so stellen, dass ein Feld (Mitte, Breite, Höhe in Bildebene) genau in den Bühnenausschnitt passt.
-   * `pitch` = Blick nach unten in Grad, `yaw` seitlich.
-   */
-  frame(c: THREE.Vector3, width: number, height: number, pitch: number, o: { yaw?: number; fov?: number; zoom?: number } = {}): Shot {
-    const { w, h } = this, s = this.ui.stage, fov = o.fov ?? 36, tan = Math.tan(THREE.MathUtils.degToRad(fov / 2)), aspect = w / h
-    const rw = (w - 2 * s.x) / w, rh = (s.y1 - s.y0) / h
-    const d = Math.max(width / (2 * tan * aspect * rw), height / (2 * tan * rh)) / (o.zoom ?? 1)
-    const a = THREE.MathUtils.degToRad(pitch), b = THREE.MathUtils.degToRad(o.yaw ?? 0)
-    const f = V(-Math.sin(b) * Math.cos(a), -Math.sin(a), -Math.cos(b) * Math.cos(a)), r = V().crossVectors(f, V(0, 1, 0)).normalize(), u = V().crossVectors(r, f)
-    const oy = 1 - (s.y0 + s.y1) / h
-    const pos = c.clone().addScaledVector(f, -d).addScaledVector(u, -oy * d * tan)
-    return { pos, look: pos.clone().addScaledVector(f, d), fov, roll: 0 }
-  }
-  /** Kamerafahrt. `shot` wird bei geändertem Bildformat neu berechnet. */
-  ride(shot: () => Shot, dur: number, ease: Ease = inOutCubic) { this.rideTo = shot; return this.track(this.fx.stage.rig.move(shot(), dur, ease)) }
-  /** Lage einer Karte, die zur Kamera einer Einstellung schaut. x nach rechts, y nach oben, z zur Kamera hin. */
-  facing(shot: Shot, c: THREE.Vector3, x: number, y: number, z: number, o: { scale?: number; roll?: number; tilt?: number; down?: boolean } = {}): Pose {
-    const m = new THREE.Matrix4().lookAt(shot.pos, shot.look, V(0, 1, 0)), q = new THREE.Quaternion().setFromRotationMatrix(m)
-    const pos = c.clone().add(V(x, y, z).applyQuaternion(q))
-    q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 + (o.tilt ?? 0), 0, 0)))
-    if (o.roll) q.multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), o.roll))
-    if (o.down) q.multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.PI))
-    return { pos, quat: q, scale: o.scale ?? 1 }
+  /** Kamera rückt parallel an einen Bildpunkt heran (x ab Bildmitte). `zoom` 1 = Grundhaltung */
+  near(zoom: number, dur: number, x = 0, y = this.h * 0.6, ease: Ease = inOutCubic) {
+    const { rig } = this.fx.stage, home = rig.shotFor('spiel'), edge = this.wide ? 0.41 : 0.36, f = y / this.h
+    return this.track(rig.move(rig.closer(home, zoom, f + (edge - f) * zoom, (x / this.board.px(V(0, 0, -2))) * (1 - 1 / zoom)), dur, ease))
   }
 
   // ---------- Zeit ----------
@@ -201,33 +223,51 @@ export class Kit {
   private tick(dt: number) {
     if (this.open && !this.fast && this.info.skip.level) this.hurry(true)
     this.tickCount++
-    this.fit()
+    this.fit(); this.sign.tick(dt)
     for (const c of this.counters) c.tick(dt)
     for (const f of [...this.ticks]) f(dt)
     for (const [c, f] of this.held) c.set(f())
     const n: [number, number] = [0, 0], m = new THREE.Matrix4(), s = V()
     for (const c of this.coins) if (c.to) c.at.lerp(c.to, 1 - Math.exp(-dt * 14))
-    for (const c of this.coins) this.coinMesh[c.p].setMatrixAt(n[c.p]++, m.compose(c.at, c.q, s.set(c.r, c.r * 0.24, c.r)))
-    for (const p of BOTH) { this.coinMesh[p].count = Math.min(n[p], this.coinMesh[p].instanceMatrix.count); this.coinMesh[p].instanceMatrix.needsUpdate = true }
+    for (const c of this.coins) this.coinMesh[c.p].set(n[c.p]++, m.compose(c.at, c.q, s.set(c.r, c.r * 0.3, c.r)))
+    for (const p of BOTH) this.coinMesh[p].show(n[p])
   }
 
-  // ---------- Klang und Wucht (im Schnelldurchlauf still und ohne Blitze) ----------
+  // ---------- Klang und Wucht (im Schnelldurchlauf still) ----------
   sfx(name: SoundName, o?: { gain?: number; rate?: number; pan?: number; delay?: number }) {
     if (this.fast && (name !== 'countTick' || this.tickCount % 3)) return
     this.fx.audio.play(name, o)
   }
-  spray(o: BurstOptions) { if (!this.fast) void this.track(burst(this.fx, o)) }
-  ring(at: THREE.Vector3, color: THREE.ColorRepresentation | THREE.Color, o: Parameters<typeof ring>[3] = {}) { if (!this.fast) void this.track(ring(this.fx, at, color, o)) }
-  light(at: THREE.Vector3, color: THREE.ColorRepresentation, k: number, dur: number) { if (!this.fast) void this.track(this.fx.light(at, color, k, dur)) }
-  hitAt(at: THREE.Vector3, power: number, o: { shock?: number; shake?: number; veins?: number; color?: THREE.ColorRepresentation } = {}) {
+  hitAt(at: THREE.Vector3, power: number, shake = 0) { if (this.fast) return; this.fx.world.jolt(at, power); this.fx.stage.rig.shake(shake) }
+  /** Helligkeit einer Karte an diesem Ort. Hoch oben ist sie der Lampe näher und würde sonst überstrahlen */
+  lit(at: THREE.Vector3) { const { lamp } = this.fx.stage; return LIT * clamp(lamp.position.distanceToSquared(at) / lamp.position.lengthSq(), 0.3, 1) }
+  /** Zackenstern schlägt auf und ist gleich wieder weg. Lage wie bei einer Karte: flach auf dem Tisch oder zur Kamera gedreht. Liegt hinter Karten und Schild, mit `front` davor */
+  pow(at: Pose, size: number, dur = 0.42, front = false) {
     if (this.fast) return
-    const { world, stage } = this.fx
-    world.jolt(at, power)
-    if (o.veins) world.veins(at, o.veins, 1.2, o.color ?? 0xffb53a)
-    if (o.shake) stage.rig.shake(o.shake)
-    if (o.shock) void this.track(stage.post.shock(at, o.shock, 0.7))
+    const g = star(front), turn = rnd(-0.4, 0.4), q = at.quat.clone().multiply(new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2)); this.set.add(g); g.position.copy(at.pos)
+    void this.track(this.tween(dur, (t) => {
+      const k = t < 0.3 ? outBack(t / 0.3) : 1 - inCubic((t - 0.3) / 0.7) ** 1.5
+      const s = Math.max(0.001, size * k); g.scale.set(s, s, 1); g.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), turn + t * 0.35))
+    }).then(() => { g.removeFromParent() }))
   }
-  flash(color: THREE.ColorRepresentation, k: number, dur = 0.4) { if (!this.fast) void this.track(this.fx.stage.post.flash(color, k, dur)) }
+  /** Staubwolken fahren am Boden auseinander */
+  dust(at: THREE.Vector3, n: number, reach: number, size: number) {
+    if (this.fast) return
+    const p = new Puffs(n), m = new THREE.Matrix4(), s = V(), q = this.fx.stage.rig.camera.quaternion.clone(), way = Array.from({ length: n }, (_, i) => ({ a: (i / n) * 6.283 + rnd(-0.2, 0.2), r: rnd(0.7, 1.1), s: rnd(0.6, 1.1), y: rnd(0.1, 0.5) }))
+    this.set.add(p.mesh)
+    void this.track(this.tween(0.6, (t) => {
+      const go = outCubic(t), k = t < 0.25 ? outCubic(t / 0.25) : 1 - inQuad((t - 0.25) / 0.75)
+      way.forEach((w, i) => p.mesh.setMatrixAt(i, m.compose(V(at.x + Math.cos(w.a) * w.r * reach * go, at.y + size * w.s * 0.6 + w.y * go, at.z + Math.sin(w.a) * w.r * reach * 0.7 * go), q, s.setScalar(Math.max(0.001, size * w.s * k))))); p.mesh.instanceMatrix.needsUpdate = true
+    }).then(() => p.dispose()))
+  }
+  /** Papierschnipsel, nur für echte Triumphe */
+  snips(at: THREE.Vector3, count: number, speed: [number, number] = [2.5, 6]) { if (!this.fast) void this.track(burst(this.fx, { at, kind: 'chip', color: SNIPS, count, speed, dir: V(0, 1, 0.1), spread: 0.75, gravity: 5, drag: 0.9, size: [0.1, 0.2], life: [0.9, 1.5], floor: 0.02 })) }
+  /** Der Gegner fiebert mit: `win` = wer den Punkt bekommt */
+  mind(win: Player | null, big = false) {
+    if (this.fast) return
+    const g = this.fx.world.guest; g.think(false)
+    if (win === 1) g.react('freut', big ? 2.4 : 1.7); else if (win === 0) g.react(big ? 'schock' : 'aerger', big ? 1.6 : 1.5); else g.react('ruhe', 0.6)
+  }
 
   // ---------- Karten ----------
   card(id: CardId): CardView | undefined { const c = this.fx.cards[id]; if (c) this.seen.add(c); return c }
@@ -241,7 +281,7 @@ export class Kit {
   /** Karte hängt ab jetzt an einer wandernden Lage (Turm, Waagschale), bis sie wieder fliegt */
   follow(c: CardView, f: () => Pose) { this.held.set(c, f) }
   /** Karte frisch für einen Auftritt */
-  fresh(c: CardView, at: Pose, tone = 1) { this.halt(c); c.calm(); c.set(at); c.u.uTone.value = tone }
+  fresh(c: CardView, at: Pose, tone = LIT) { this.halt(c); c.calm(); c.set(at); c.u.uTone.value = tone }
   /** Auf der Bühne liegende Karten außer `keep` zu ihrer Seite hinausfegen */
   clearStage(keep: readonly CardView[] = [], o: { dur?: number; step?: number } = {}) {
     const k = new Set(keep), out = [...this.seen].filter((c) => !k.has(c) && c.root.position.y > -10)
@@ -274,56 +314,29 @@ export class Kit {
   parkAll() { for (const c of this.seen) this.park(c); this.seen.clear() }
   /** Karten zur Seite aus dem Bild fegen und wegräumen */
   sweep(cards: readonly CardView[], side: (c: CardView) => number, o: { dur?: number; step?: number; delay?: number } = {}): Promise<void> {
-    const far = this.wide ? 9 : 5.5
+    const far = this.wide ? 9 : 4.6
     return this.track(Promise.all(cards.map((c, i) => {
-      const s = side(c), p = c.pose
-      const f = this.go(c, { pos: V(s * far, p.pos.y * 0.6 + rnd(0.2, 1.4), p.pos.z + rnd(-0.6, 1)), quat: p.quat.clone(), scale: p.scale }, { delay: (o.delay ?? 0) + i * (o.step ?? 0.012), dur: o.dur ?? 0.4, ease: inCubic, spin: s * 0.6, away: true, bend: 0.5 }), n = this.run(c)
+      const s = side(c), p = c.pose, tone = c.u.uTone.value
+      const f = this.go(c, { pos: V(s * far, p.pos.y * 0.6 + rnd(0.2, 1), p.pos.z + rnd(-0.4, 1)), quat: p.quat.clone(), scale: p.scale }, { delay: (o.delay ?? 0) + i * (o.step ?? 0.01), dur: o.dur ?? 0.36, ease: inCubic, spin: s * 0.6, away: true, bend: 0.5, each: (t) => { c.u.uTone.value = lerp(tone, Math.min(tone, 1), clamp(t * 2)) } }), n = this.run(c)
       return f.then(() => { if (this.run(c) === n) this.park(c) })
     })).then(() => {}))
   }
 
-  // ---------- Schrift ----------
-  /** Neue Nummer: alter Titel fällt weg, neuer schlägt Letter für Letter ein */
-  async announce(title: string, subtitle: string) {
-    const old = this.title
-    if (old && reducedMotion()) this.hud.remove(old)
-    else if (old) {
-      void this.track(this.tween(0.17, (t) => { for (const m of old.children) { m.position.y = -t * 0.9; m.rotation.x = -t * 2.2; m.scale.setScalar(1 - t) } }, inQuad).then(() => { this.hud.remove(old) }))
-    }
-    const g = this.title = word(title, metal('creme'), metal('messing', 1.1), 0.05), wide = wordWidth(title, 0.05)
-    g.userData.wide = wide; this.hud.add(g); this.fit()
-    if (reducedMotion()) { this.say(subtitle); return }
-    const n = g.children.length, order = g.children.map((_, i) => Math.abs(i - (n - 1) / 2)), step = 0.032, dur = 0.34, all = step * n * 0.5 + dur
-    // Das Ergebnis der vorigen Nummer bleibt noch stehen, während der neue Titel einschlägt
-    const said = this.lastSay
-    if (old) this.at(0.38, () => { if (this.lastSay === said) this.say(subtitle) }); else this.say(subtitle)
-    for (const m of g.children) m.visible = false
-    if (old) await this.wait(0.1)
-    await this.tween(all, (t) => g.children.forEach((m, i) => {
-      const k = clamp((t * all - order[i]! * step) / dur), e = outBack(k)
-      m.visible = k > 0; m.position.set(m.userData.x as number, (1 - e) * 1.1, (1 - outCubic(k)) * 5); m.rotation.x = (1 - e) * -1.7; m.scale.setScalar(0.4 + 0.6 * e)
-    }))
-  }
-  /** Zeile unter dem Titel. `*so*` wird hervorgehoben, `who` färbt die Hervorhebung */
-  say(text: string, who: Player | null = null) {
-    const el = this.sub, own = Symbol('zeile')
-    this.lastSay = own
-    el.className = `count-sub ${who === 0 ? 'gold' : who === 1 ? 'rot' : ''}`
-    el.replaceChildren(...text.split('*').map((s, i) => { if (!(i & 1)) return document.createTextNode(s); const b = document.createElement('b'); b.textContent = s; return b }))
-    void this.track(this.tween(0.22, (t) => { if (this.lastSay !== own) return; el.style.opacity = String(t); this.subLow = (1 - t) * 10 }, outCubic))
-  }
-  private lastSay: symbol | null = null
-  private subLow = 0
+  // ---------- Schild und Zahlen ----------
+  /** Neue Nummer: Schild klappt hoch, der Gegner schaut gespannt */
+  announce(title: string, text: string, field: string) { this.fx.world.guest.think(true); return this.track(this.sign.show(title, text, field)) }
+  say(text: string, who: Player | null = null) { this.sign.say(text, who) }
   /** Zählwerke zeigen oder verstecken */
   numbers(v: [number | string, number | string] | null) { for (const p of BOTH) { this.counters[p].group.visible = v !== null; if (v) this.counters[p].set(v[p]) } }
-  veil(to: number, dur: number) { const el = this.layer, from = Number(el.style.opacity); return this.track(this.tween(dur, (t) => { const o = lerp(from, to, t); el.style.opacity = String(o); this.shade.material.uniforms.uK!.value = o })) }
+  /** Namen ein- und ausblenden */
+  names(to: number, dur: number) { const el = this.layer, from = Number(el.style.opacity); return this.track(this.tween(dur, (t) => { el.style.opacity = String(lerp(from, to, t)) })) }
   /** Name für „Punkt für …" */
   whom(p: Player) { const n = this.info.names[p]; return n.toLowerCase() === 'du' ? 'dich' : n }
 
   // ---------- Punkte ----------
   /** Platz der n-ten Münze unter dem Namen */
   private slot(p: Player, i: number, n: number) {
-    const u = this.ui, per = n > 7 ? 10 : 7, row = Math.floor(i / per), inRow = Math.min(per, n - row * per), d = Math.min(u.r * 2.35, (this.wide ? 0.3 : 0.45) * this.w / per)
+    const u = this.ui, per = n > 7 ? 10 : 7, row = Math.floor(i / per), inRow = Math.min(per, n - row * per), d = Math.min(u.r * 2.3, (this.wide ? 0.3 : 0.45) * this.w / per)
     return this.px(this.sideX(p) + ((i % per) - (inRow - 1) / 2) * d, u.coin + row * d)
   }
   /** Reihe unter dem Namen neu ausrichten, sie rückt weich nach */
@@ -335,28 +348,26 @@ export class Kit {
   private async mint(p: Player, from: THREE.Vector3, delay: number) {
     const i = this.points[p]++
     if (delay) await this.wait(delay)
-    const c: Coin = { p, at: V(), q: new THREE.Quaternion(), r: 0, to: null }, u = this.ui, big = this.wide ? 34 : 27
+    const c: Coin = { p, at: V(), q: new THREE.Quaternion(), r: 0, to: null }, u = this.ui, { big } = u
     this.fx.stage.rig.camera.updateMatrixWorld()
-    const a = this.hud.worldToLocal(from.clone()), mid = V(), e = new THREE.Euler(), sway = rnd(-40, 40)
+    const a = this.hud.worldToLocal(from.clone()), mid = V(), e = new THREE.Euler(); a.z = 30
     this.coins.push(c)
     this.sfx('coin', { rate: 1 + i * 0.05, pan: sideOf(p) * 0.3 })
-    // Aufsteigen, zeigen, stürzen
-    await this.tween(0.62, (t) => {
-      const b = this.slot(p, i, i + 1), up = outCubic(clamp(t / 0.45)), down = inCubic(clamp((t - 0.4) / 0.6))
-      mid.copy(a).add(V(sway, 120, 60))
+    // Aufspringen, groß zeigen, stürzen
+    await this.tween(0.74, (t) => {
+      const b = this.slot(p, i, i + 1), up = outCubic(clamp(t / 0.4)), down = inCubic(clamp((t - 0.5) / 0.5))
+      mid.copy(a).add(V(-sideOf(p) * 8, 58, 30)); mid.x = clamp(mid.x, big + 12 - this.w / 2, this.w / 2 - big - 12)
       c.at.lerpVectors(a, mid, up).lerp(b, down)
-      c.r = lerp(lerp(0, big, clamp(t * 6)), u.r, down)
-      e.set(Math.PI / 2 + Math.sin(t * 5) * 0.3, 0, 0); c.q.setFromEuler(e).premultiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), t * Math.PI * 4))
+      c.r = lerp(lerp(0, big, outBack(clamp(t * 3.4))), u.r, down)
+      e.set(Math.PI / 2, 0, 0); c.q.setFromEuler(e).premultiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), (1 - outCubic(clamp(t / 0.55))) * Math.PI * 4 + down * Math.PI * 2))
     })
     c.to = c.at.clone(); c.r = u.r; c.q.setFromEuler(e.set(Math.PI / 2, 0, 0)); this.arrange(p)
     this.sfx('countTick', { rate: tone(5 + i), pan: sideOf(p) * 0.5, gain: 1.2 })
-    const at = this.hud.localToWorld(c.at.clone())
-    this.spray({ at, kind: 'spark', color: p === 0 ? [new THREE.Color(3, 1.9, 0.5)] : [new THREE.Color(3, 0.8, 0.3)], count: 14, speed: [0.3, 1], spread: 1, size: [0.03, 0.07], life: [0.2, 0.4], drag: 3 })
   }
   /** Fehlende Punkte ohne Flug eintragen, z. B. nach dem Überspringen */
   fillPoints(total: readonly [number, number]) {
     for (const p of BOTH) {
-      while (this.points[p] < total[p]) { const at = this.slot(p, this.points[p]++, total[p]); this.coins.push({ p, at, q: new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2), r: this.ui.r, to: at.clone() }) }
+      while (this.points[p] < total[p]) { const at = this.slot(p, this.points[p]++, total[p]); this.coins.push({ p, at, q: new THREE.Quaternion().setFromAxisAngle(X, Math.PI / 2), r: this.ui.r, to: at.clone() }) }
       this.arrange(p)
     }
   }
@@ -368,50 +379,53 @@ export class Kit {
   }
 
   // ---------- Ergebnis ----------
-  /** Zeile und Zählwerk zum Ausgang einer Nummer. `null` = Pari */
-  verdict(winner: Player | null, text: string) {
-    this.say(text, winner)
-    if (winner !== null) { this.counters[winner].hit(0.55); this.sfx('countWin', { gain: winner === 0 ? 1 : 0.75, rate: winner === 0 ? 1 : 0.84 }) } else this.sfx('stamp', { gain: 0.55 })
+  /** Schlag einer Entscheidung: Satz, Zählwerk, Miene. `null` = Pari */
+  verdict(winner: Player | null, text: string, big = false) {
+    this.sign.say(text, winner, winner !== null); this.mind(winner, big)
+    if (winner !== null) { this.counters[winner].hit(0.45); this.sfx('countWin', { gain: winner === 0 ? 1 : 0.75, rate: winner === 0 ? 1 : 0.84 }) } else this.sfx('stamp', { gain: 0.55 })
   }
   /** Punkte einer Zeile als Satz */
   pointText(p: Player, n: number) { return n === 1 ? `Punkt für *${this.whom(p)}*` : `${n} Punkte für *${this.whom(p)}*` }
+  /** Name im Satzanfang bei „fehlt" */
+  dative(p: Player) { const n = this.info.names[p]; return n.toLowerCase() === 'du' ? 'Dir' : n }
 
   /** Neues Bildformat mitten in der Show */
   resized() {
     // Die Regie hat gerade alle Karten in die Stapel gelegt
     for (const c of this.fx.cards) { const p = this.last.get(c); if (p) c.set(p); else c.root.position.set(0, AWAY, 0) }
-    if (this.rideTo) void this.fx.stage.rig.move(this.rideTo(), 0.01)
+    void this.fx.stage.rig.home(0.01); this.fit(); for (const c of this.coins) if (c.to) c.r = this.ui.r
     for (const p of BOTH) this.arrange(p)
   }
   async drain() { while (this.loose.size) await Promise.all([...this.loose].map((p) => p.catch(() => {}))) }
   /** So weit sind die Zählwerke schon aus dem Bild gefallen, in Pixeln */
   private sink = 0
-  /** Titel und Zählwerke fallen aus dem Bild */
-  dropHud(dur = 0.4) {
-    return this.track(this.tween(dur, (t) => {
-      this.title?.children.forEach((m) => { m.position.y = t * 3; m.rotation.x = t * 1.5 })
-      this.sink = inBack(t) * this.h * 0.7
-    }, inQuad).then(() => { this.hud.visible = false }))
-  }
-  dispose() {
+  /** Zählwerke fallen aus dem Bild, das Schild kippt weg */
+  dropHud(dur = 0.4) { void this.track(this.sign.drop(dur * 0.7)); return this.track(this.tween(dur, (t) => { this.sink = inBack(t) * this.h * 0.7 }, inQuad).then(() => { this.hud.visible = false })) }
+  /** `over`: Die Partie ist entschieden, es bleibt dunkel für das Finale */
+  dispose(over = false) {
     this.settle()
     const { stage, clock, world } = this.fx
     for (const f of this.off) f()
-    this.ticks.clear(); this.parkAll()
+    this.ticks.clear(); this.parkAll(); this.sign.dispose()
     stage.scene.remove(this.set, stage.rig.camera); stage.rig.camera.remove(this.hud)
     for (const m of this.coinMesh) m.dispose()
     this.layer.remove()
-    clock.scale = 1; stage.post.reset(); world.mood(1, 0.5)
+    clock.scale = 1; stage.post.reset(); world.guest.think(false); world.mood(over ? DUSK : 1, 0.5)
   }
-  /** Zufälliges Goldgemisch */
-  sparks(p: Player | null) { return p === 1 ? [new THREE.Color(3, 0.7, 0.25), new THREE.Color(2.6, 1.2, 0.5)] : [new THREE.Color(3, 1.8, 0.45), new THREE.Color(2.4, 1.9, 1)] }
 }
 /** Lettern, Münze und Waage formen. Reine Rechenarbeit, läuft beim Laden, während die Kartenbilder unterwegs sind. */
 export function prepareLetters() {
-  for (const ch of new Set('0123456789CARTEOISBLPMUN+')) glyph(ch)
-  coinGeometry(); new Balance(1.24); new Balance(1.95)
+  for (const ch of new Set('0123456789CarteOiSbloPmcpunVB!+')) glyph(ch)
+  coinGeometry(); new Balance(1.24); new Balance(1.7)
+}
+/** Je ein Stück, das einen Schatten wirft: einmal beim Laden mitzeichnen, denn Schattenprogramme übersetzt three erst beim Zeichnen */
+export function countShadows() {
+  const all = new THREE.Group(), coins = [new Coins(0, 1, 0.02), new Coins(1, 1, 0.02)]
+  for (const c of coins) { c.set(0, new THREE.Matrix4()); c.show(1); all.add(c.group) }
+  all.add(new Balance(1.24).group); return all
 }
 /** Alle Programme der Auszählung vorab anlegen, sonst stockt ihr Auftakt */
 export function prepareCount(fx: Fx) {
-  new Kit(fx, { score: { lines: [], total: [0, 0] }, before: [0, 0], after: [0, 0], target: 11, names: ['', ''], skip: { level: 0 } }).dispose()
+  const k = new Kit(fx, { score: { lines: [], total: [0, 0] }, before: [0, 0], after: [0, 0], target: 11, names: ['', ''], skip: { level: 0 } })
+  k.warm(); k.dispose()
 }

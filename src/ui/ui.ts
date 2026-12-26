@@ -6,6 +6,7 @@ import { Hud } from './hud.ts'
 import { keepOffline } from './install.ts'
 import { Menu } from './menu.ts'
 import { openHandResult, openMatchResult } from './results.ts'
+import { thing } from './print/things.ts'
 import { openSettings, type SettingsAccess } from './settings.ts'
 import { button, closeAll, openSheet } from './sheet.ts'
 
@@ -22,9 +23,12 @@ export interface Ui {
   score(score: [number, number], target: number): void
   /** genommene Karten und Scope der laufenden Handrunde, Rest im Stapel */
   piles(cards: [number, number], scope: [number, number], deck: number): void
-  turn(p: Player | null, table?: string): void
+  /** `table`: was auf dem Tisch liegt, zum Vorlesen. `lying`: wie viele Karten das sind, danach richtet sich der Platz für den Hinweis */
+  turn(p: Player | null, table?: string, lying?: number): void
   /** Großer Auftritt: Namen und Zähler machen der Szene Platz */
   spot(on: boolean): void
+  /** Sprechblase des Gegners. `at` gibt laufend den Ort seines Mundes in Bildpunkten an */
+  speak(text: string, at: () => { x: number; y: number }, dur: number): void
   /** Nur zum Vorlesen: was gerade gespielt wurde */
   tell(text: string): void
   /** Kurzer Hinweis über der Hand, null blendet aus */
@@ -61,18 +65,18 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
   const pause = () => {
     let asking = false
     // Mit Maus oder Finger bedient: Fokus vom Menüknopf lösen, sonst landen die Spieltasten dort
-    const resume = () => { paused(false); if (!document.querySelector(':focus-visible')) (document.activeElement as HTMLElement | null)?.blur() }
-    paused(true)
+    const resume = () => { paused(false); hud.pause(false); if (!document.querySelector(':focus-visible')) (document.activeElement as HTMLElement | null)?.blur() }
+    paused(true); hud.pause(true)
     const s = openSheet(host, {
       title: 'Pause', cls: 'klein', closable: true, body: [], onClose: () => { if (!asking) resume() },
-      foot: [button('Weiterspielen', () => s.close()), button('Regeln', rules, 'plakette leise'), button('Einstellungen', prefs, 'plakette leise'), button('Partie verlassen', () => ask(), 'textlink')],
+      foot: [button('Weiterspielen', () => s.close()), button('Regeln', rules), button('Einstellungen', prefs), button('Partie verlassen', () => ask())],
     })
     const ask = () => {
       asking = true; s.close()
       const q = openSheet(host, {
         title: 'Partie verlassen?', cls: 'klein', closable: true, onClose: resume,
         body: [h('p', null, 'Der Stand bleibt gespeichert. Du kannst im Menü jederzeit weiterspielen.')],
-        foot: [button('Verlassen', () => { q.close(); leaving = true; hud.show(false); skip?.(true); quit() }), button('Hierbleiben', () => q.close(), 'plakette leise')],
+        foot: [button('Verlassen', () => { q.close(); leaving = true; hud.show(false); skip?.(true); quit() }), button('Hierbleiben', () => q.close())],
       })
     }
   }
@@ -82,7 +86,7 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
     // Erst ab dem Moment, in dem der Hinweis zu lesen ist: Ein Tipp vom letzten Stich soll nicht die Show kosten
     const now = performance.now(); if (now - since < 1500) return
     sound('uiTap'); const all = now - tapped < 1200; tapped = now; skip?.(all)
-  } }, skipLabel)
+  } }, thing(h('span', { class: 'papier-streifen' }, skipLabel), { seed: 66, line: 1.3, edge: ['cut', 'torn', 'cut', 'torn'] }))
   addEventListener('keydown', (e) => {
     if (skipper.hidden || e.repeat || !/^(Enter| |Escape)$/.test(e.key) || (e.target instanceof HTMLElement && e.target.closest('button, input, dialog')) || document.querySelector('dialog[open]')) return
     e.preventDefault(); skipper.click()
@@ -98,14 +102,15 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
     names: (me, opponent) => hud.setNames(me, opponent),
     score: (s, target) => hud.score(s, target),
     piles: (cards, scope) => hud.piles(cards, scope),
-    turn: (p, table) => hud.turn(p, table),
+    turn: (p, table, lying) => hud.turn(p, table, lying),
     spot: (on) => hud.spot(on),
+    speak: (text, at, dur) => hud.speak(text, at, dur),
     tell: (t) => hud.say(t),
     hint: (t, now) => hud.hint(t, now),
     hand: (cards, pick) => hud.hand(cards, pick),
     options: (list, pick) => hud.options(list, pick),
     skippable(on, onSkip, label = 'Tippen: weiter. Doppelt: zum Ergebnis') {
-      skip = on ? onSkip ?? null : null; since = performance.now(); tapped = -9999; skipLabel.textContent = label
+      skip = on ? onSkip ?? null : null; since = performance.now(); tapped = -9999; skipLabel.replaceChildren(...(label.match(/[^.]+\.?/g) ?? []).flatMap((t) => [h('span', { class: 'satzteil' }, t.trim()), ' ']))
       skipper.hidden = !on || leaving; hud.counting(on)
       if (on && leaving) skip?.(true)
     },
@@ -116,7 +121,7 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
       if (!on) { gone?.close(); gone = null; return }
       if (gone) return
       gone = openSheet(host, {
-        title: 'Kurz neu laden', cls: 'klein', closable: false, onClose: () => { gone = null },
+        title: 'Kurz neu laden', cls: 'klein', firm: true, onClose: () => { gone = null },
         body: [h('p', null, 'Dein Gerät hat die 3D-Grafik beendet. Nach dem Neuladen geht es im Menü mit derselben Partie weiter.')],
         foot: [button('Neu laden', () => location.reload())],
       })
@@ -124,7 +129,7 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
     loading(part) {
       const el = document.getElementById('laden'); if (!el) return
       el.style.setProperty('--voll', part.toFixed(3)); el.setAttribute('aria-valuenow', String(Math.round(part * 100)))
-      if (part >= 1 && !el.hasAttribute('data-fertig')) { el.setAttribute('data-fertig', ''); el.inert = true; keepOffline() }
+      if (part >= 1 && !el.hasAttribute('data-fertig')) { el.setAttribute('data-fertig', ''); el.inert = true; keepOffline(); setTimeout(() => el.remove(), 1500) }
     },
     onSettings(f) { changed = f },
     onQuit(f) { quit = f },

@@ -65,8 +65,12 @@ export class Director {
     for (const c of this.fx.cards) c.calm()
     this.arrange(0); this.onChange()
   }
-  /** Tisch und Stapel sind abgeräumt (nach der Auszählung), Karten liegen außer Sicht */
-  clear() { this.table = []; this.deck = []; this.hands = [[], []]; this.piles = [[], []]; this.onChange() }
+  get busyTable() { return this.table.length + this.deck.length + this.hands[0].length + this.hands[1].length + this.piles[0].length + this.piles[1].length > 0 }
+  /** Alles vom Tisch, die Karten liegen außer Sicht */
+  clear() {
+    for (const c of this.fx.cards) { c.halt(); c.calm(); c.mesh.position.set(0, 0, 0); c.mesh.rotation.set(0, 0, 0); c.root.position.set(0, -20, 0) }
+    this.table = []; this.deck = []; this.hands = [[], []]; this.piles = [[], []]; this.onChange()
+  }
   private closeHand(p: Player, dur = 0.35) { this.hands[p].forEach((id, i) => void this.card(id).fly(this.fx.layout.hand(p, this.hands[p].length, i), { dur, ease: outCubic })) }
 
   async perform(ev: GameEvent): Promise<void> {
@@ -101,7 +105,7 @@ export class Director {
       return
     }
     if (ev.t === 'play') {
-      const p = ev.player, card = this.card(ev.card)
+      const aspect = L.aspect, p = ev.player, card = this.card(ev.card)
       this.hands[p] = this.hands[p].filter((id) => id !== ev.card)
       this.closeHand(p)
       if (!ev.take.length) {
@@ -121,6 +125,8 @@ export class Director {
       else if (seven) await takeSettebello(fx, take)
       else await capture(fx, take)
       this.settle(p, base)
+      // Mitten im Effekt gedreht: Mitgewirbelte Karten kennen nur ihren alten Platz
+      if (L.aspect !== aspect) this.arrange(0)
       L.table(this.table).forEach((q, i) => void this.card(this.table[i]!).fly(q, { dur: 0.45, ease: outBack }))
       this.onChange()
       return

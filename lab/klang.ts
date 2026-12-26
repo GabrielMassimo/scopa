@@ -10,11 +10,11 @@ const button = (label: string, tap: () => void) => { const b = document.createEl
 
 const GROUPS: [string, SoundName[]][] = [
   ['Karten', ['cardSlide', 'cardFlick', 'cardLand', 'cardLift', 'shuffle', 'deal']],
-  ['Farben', ['coin', 'coinShower', 'blade', 'wine', 'wood', 'cupRattle']],
-  ['Bildkarten und Asse', ['hoof', 'royal', 'petals', 'aceHit']],
+  ['Farben', ['coin', 'coinShower', 'blade', 'wood', 'cupRattle']],
+  ['Bildkarten', ['royal']],
   ['Nehmen', ['sum', 'whoosh', 'heartbeat']],
   ['Settebello', ['settebelloRisk', 'settebelloMelt', 'settebelloHit']],
-  ['Scopa', ['scopaCharge', 'scopaWind', 'scopaHit', 'eruption', 'cheer']],
+  ['Scopa', ['scopaCharge', 'scopaHit', 'cardStorm', 'letterSlam', 'eruption', 'cheer']],
   ['Auszählen und Schluss', ['countTick', 'countWin', 'scaleTip', 'drumroll', 'stamp', 'winFanfare', 'loseCadence']],
   ['Oberfläche', ['uiTap', 'uiOpen']],
 ]
@@ -35,7 +35,7 @@ $('scenes').append(
   button('Karte ablegen', () => { audio.play('cardFlick'); audio.play('cardLand', { delay: 0.38 }) }),
   button('Nehmen', () => { audio.play('cardLand', { gain: 1.1, rate: 0.85 }); [1, 1.09, 1.18, 1.5].forEach((rate, n) => audio.play('sum', { gain: n === 3 ? 0.8 : 0.45, rate, delay: 0.32 + n * 0.117 })); audio.play('whoosh', { gain: 0.5, delay: 1.05 }); audio.play('cardLand', { gain: 0.95, rate: 0.86, delay: 1.45 }) }),
   button('Settebello ganz', () => { audio.play('cardLand', { gain: 1.2, rate: 0.85 }); audio.play('settebelloMelt'); [0, 2, 4, 7, 9, 11, 12].forEach((n, k) => audio.play('coin', { gain: 0.62 + k * 0.05, rate: 0.84 * 2 ** (n / 12), delay: 0.88 + k * 0.1 })); audio.play('settebelloHit', { delay: 2.27 }); audio.play('coinShower', { gain: 0.7, delay: 2.59 }) }),
-  button('Scopa ganz', () => { audio.play('scopaCharge'); audio.play('scopaHit', { delay: 1.55 }); audio.play('scopaWind', { gain: 0.9, delay: 1.65 }); audio.play('eruption', { delay: 2.62 }); [0.18, 0.28, 0.38, 0.5, 0.6, 0.75].forEach((t, k) => audio.play('stamp', { gain: k === 5 ? 1 : 0.55, rate: k === 5 ? 0.8 : 0.95 + k * 0.05, delay: 2.62 + t })); audio.play('cheer', { delay: 3.37 }) }),
+  button('Scopa ganz', () => { audio.play('scopaCharge', { rate: 1.5 / 1.1, delay: 0.05, gain: 0.9 }); audio.play('heartbeat', { gain: 0.9, delay: 0.34 }); audio.play('heartbeat', { gain: 1.1, rate: 1.05, delay: 0.8 }); audio.play('scopaHit', { delay: 1.15 }); audio.play('cardStorm', { delay: 1.28 }); audio.play('eruption', { delay: 1.44 }); [0, 1, 2, 3, 4].forEach((i) => audio.play('letterSlam', { gain: i === 4 ? 1.15 : 0.8, rate: i === 4 ? 0.8 : 0.92 + i * 0.05, delay: 2.21 + i * 0.27 })); audio.play('cheer', { delay: 3.41 }) }),
   button('Aufwärts zählen', () => { [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26].forEach((n, k) => audio.play('countTick', { rate: 2 ** (n / 12), delay: k * 0.09 })); audio.play('countWin', { delay: 1.15 }) }),
   button('Geben', () => { audio.play('shuffle'); for (let n = 0; n < 10; n++) audio.play('deal', { delay: 1.7 + n * 0.1, pan: n % 2 ? 0.3 : -0.3 }) }),
 )
