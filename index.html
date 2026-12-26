@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>Scopa</title>
+    <meta name="description" content="Scopa mit sizilianischen Karten, gespielt nachts am Marmortisch im alten Café." />
+    <meta name="theme-color" content="#0C0F14" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Scopa" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <style>
+      /* Nur das Laden: steht sofort da, noch bevor das Spiel geholt ist */
+      html, body { margin: 0; height: 100%; background: #0c0f14; }
+      #laden { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 22px; background: #0c0f14; color: #f6ebd3; transition: opacity 0.7s ease 0.25s, visibility 0s linear 0.95s; }
+      #laden[data-fertig] { opacity: 0; visibility: hidden; }
+      #laden svg { width: 148px; height: auto; overflow: visible; }
+      #laden .kaffee { transform: translateY(calc((1 - var(--voll, 0)) * 68px)); transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1); }
+      #laden .dampf path { opacity: calc(var(--voll, 0) * 0.75); stroke-dasharray: 20 46; animation: dampf 3.4s linear infinite; transition: opacity 0.6s; }
+      #laden .dampf path:nth-child(2) { animation-delay: -0.9s; }
+      #laden .dampf path:nth-child(3) { animation-delay: -1.7s; }
+      #laden p { margin: 0; max-width: 300px; padding: 0 24px; font: 17px/1.45 'Alegreya Sans', Georgia, serif; text-align: center; }
+      #laden p:empty { display: none; }
+      @keyframes dampf { from { stroke-dashoffset: -46; } to { stroke-dashoffset: 20; } }
+      @media (prefers-reduced-motion: reduce) { #laden .dampf path { animation: none; stroke-dasharray: none; } }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="laden" role="progressbar" aria-label="Scopa wird geladen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <svg viewBox="0 -34 150 154" aria-hidden="true">
+        <defs><clipPath id="tasse"><path d="M37 28h74c0 34-8 58-22 64H59C45 86 37 62 37 28z" /></clipPath></defs>
+        <g clip-path="url(#tasse)"><g class="kaffee"><path fill="#3a1c0e" d="M30 29h90v72H30z" /><path fill="#c58a45" d="M30 29h90v5H30z" /></g></g>
+        <g class="dampf" fill="none" stroke="#f6ebd3" stroke-width="2" stroke-linecap="round"><path d="M56 14c-7-9 7-15 0-24s5-13 1-20" /><path d="M74 14c-7-9 7-15 0-24s5-13 1-20" /><path d="M92 14c-7-9 7-15 0-24s5-13 1-20" /></g>
+        <g fill="none" stroke="#f6ebd3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M33 24h82c0 40-9 66-25 72H58C42 90 33 64 33 24z" /><path d="M114 36c22-6 26 34-10 34" /></g>
+        <path d="M22 104h104c-6 10-20 13-52 13s-46-3-52-13z" fill="none" stroke="#b98a3e" stroke-width="2.4" stroke-linejoin="round" />
+      </svg>
+      <p id="meldung" role="alert"></p>
+      <noscript><p>Für Scopa muss JavaScript eingeschaltet sein.</p></noscript>
+    </div>
+    <script>
+      // Geht beim Laden etwas schief, steht hier ein Satz statt einer ewig leeren Tasse
+      ;(function () {
+        var el = document.getElementById('laden'), say = function () {
+          if (el.hasAttribute('data-fertig')) return
+          document.getElementById('meldung').textContent = 'Das Spiel konnte nicht starten. Lade die Seite neu. Hilft das nicht, ist die 3D-Grafik in diesem Browser ausgeschaltet oder der Browser zu alt.'
+        }
+        addEventListener('error', say); addEventListener('unhandledrejection', say)
+      })()
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

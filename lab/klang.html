@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scopa – Klanglabor</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.4 system-ui, sans-serif; background: #0e1524; color: #f6ebd3 }
+  body { margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-left)) 60px; max-width: 900px }
+  h1 { font-size: 1.4rem; margin: 0 0 4px } h2 { font-size: .85rem; font-weight: 600; color: #e2a93b; margin: 24px 0 8px }
+  p { margin: 0; opacity: .75 }
+  .row { display: flex; flex-wrap: wrap; gap: 8px }
+  button { font: inherit; min-height: 44px; padding: 8px 14px; border: 1px solid #6b3f22; border-radius: 6px; background: #3a2114; color: inherit; cursor: pointer }
+  button:active { background: #6b3f22 } button[aria-pressed=true] { background: #e2a93b; color: #0e1524 }
+  label { display: flex; align-items: center; gap: 10px } input { accent-color: #e2a93b; width: 180px }
+  canvas { width: 100%; height: 220px; margin-top: 8px; background: #000; border-radius: 6px; display: block }
+</style>
+</head>
+<body>
+<h1>Klanglabor</h1>
+<p id="info">Tippe einen Klang an.</p>
+<h2>Stimmung</h2><div class="row" id="moods"></div>
+<h2>Lautstärke</h2>
+<div class="row"><label>Effekte <input type="range" id="fx" min="0" max="1" step="0.01" value="1"></label><label>Musik <input type="range" id="music" min="0" max="1" step="0.01" value="1"></label></div>
+<div id="sounds"></div>
+<h2>Abläufe</h2><div class="row" id="scenes"></div>
+<canvas id="view" width="900" height="220"></canvas>
+<script type="module" src="./klang.ts"></script>
+</body>
+</html>

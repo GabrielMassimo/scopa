@@ -1,0 +1,18 @@
+# Scopa
+
+Das Kartenspiel Scopa mit sizilianischen Karten, in 3D auf einem Marmortisch. Läuft im Browser und als App auf dem Homescreen, auch ohne Netz.
+
+Spielen: https://gabrielmassimo.github.io/scopa/
+
+## Bauen
+
+```
+npm ci
+npm run dev
+```
+
+Jeder Upload auf `main` wird gebaut und online gestellt (`.github/workflows/deploy.yml`).
+
+## Quellen
+
+Kartenbilder nach Vorlagen von OppidumNissenae (CC BY-SA 4.0), Matsoftware (CC BY-SA 3.0) und Florixc (gemeinfrei) auf Wikimedia Commons, bearbeitet. Einzelheiten und Lizenz der bearbeiteten Bilder: [QUELLEN.md](src/assets/cards/QUELLEN.md). Schriften: Bodoni Moda und Alegreya Sans, SIL Open Font License.
