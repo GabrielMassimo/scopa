@@ -1,7 +1,9 @@
 // Startbildschirm: Kartenschachtel, Zündholzschachteln und Wertmarken liegen auf dem Marmortisch, der Gewählte sitzt gegenüber
 import { loadGame, type Stats } from '../app/settings.ts'
 import type { Level } from '../game/types.ts'
-import { crest, label } from './art.ts'
+import { hasServer } from '../net/address.ts'
+import { loadTable } from '../net/remote.ts'
+import { airmail, crest, label } from './art.ts'
 import { h, sound, svg } from './dom.ts'
 import { wordmark } from './print/animals.ts'
 import { flap, matches, reprint, striker, tearOff, thing, underline, type Print, type ThingOptions } from './print/things.ts'
@@ -30,10 +32,10 @@ export class Menu {
   private open: { rules(): void; settings(): void; about(): void }
   constructor(host: HTMLElement, a: SettingsAccess, open: Menu['open']) { this.host = host; this.a = a; this.open = open }
 
-  ask(o: { resume: boolean; stats: Stats }): Promise<'neu' | 'weiter'> {
+  ask(o: { resume: boolean; stats: Stats }): Promise<'neu' | 'weiter' | 'zuzweit'> {
     return new Promise((ok) => {
       const { level, rules } = this.a.get(), saved = o.resume ? loadGame() : null, at = saved?.match.score.join('\u00a0:\u00a0')
-      const go = async (v: 'neu' | 'weiter', piece?: HTMLElement) => {
+      const go = async (v: 'neu' | 'weiter' | 'zuzweit', piece?: HTMLElement) => {
         if (this.el.inert) return
         this.byKeyboard = !!document.querySelector('button:focus-visible'); this.el.inert = true
         if (piece) await tearOff(piece)
@@ -61,6 +63,10 @@ export class Menu {
       const next = h('small', null, '')
       const extra = saved ? thing(h('button', { type: 'button', class: 'steuer', onclick: () => { sound('uiTap'); fresh() } }, h('b', null, 'Neue Partie'), ' ', next), { seed: 15, edge: 'perf', plate: 'petrol', margin: 6, line: 1.3 }) : null
 
+      // Umschlag für das Spiel zu zweit. Steht noch ein Tisch, steht dort, mit wem
+      const table = hasServer ? loadTable() : null, note = !table ? 'Link oder Code' : table.them ? `mit ${table.them}` : 'Dein Tisch wartet'
+      const letter = hasServer ? thing(h('button', { type: 'button', class: 'brief', onclick: () => { sound('uiTap'); void go('zuzweit') } }, h('b', null, 'Zu zweit'), ' ', h('small', null, note)), { seed: 47, line: 1.5, print: airmail }) : null
+
       // Die Schachteln gelten für die nächste neue Partie, eine offene geht gegen ihren eigenen Gegner weiter
       const saying = h('p', { class: 'satz', 'aria-live': 'polite' }, '')
       const boxes = LEVELS.map((l, i) => thing(h('label', { class: `holz ${l}` },
@@ -79,8 +85,8 @@ export class Menu {
       this.el.replaceChildren(h('div', { class: 'auslage' }, pack,
         h('fieldset', { class: 'gegner' }, h('legend', { class: 'nurvorlesen' }, saved ? 'Gegner für eine neue Partie' : 'Gegner'), ...boxes), saying,
         h('div', { class: 'haupt' }, main, extra),
-        h('nav', { class: 'verweise', 'aria-label': 'Mehr' }, ...([['Regeln', this.open.rules], ['Einstellungen', this.open.settings], ['Über', this.open.about]] as const)
-          .map(([t, f], i) => underline(h('button', { type: 'button', onclick: () => { sound('uiTap'); f() } }, t), { seed: 73 + i * 2, grow: [-7, -11], thick: 4 })))))
+        h('div', { class: 'unten' }, letter, h('nav', { class: 'verweise', 'aria-label': 'Mehr' }, ...([['Regeln', this.open.rules], ['Einstellungen', this.open.settings], ['Über', this.open.about]] as const)
+          .map(([t, f], i) => underline(h('button', { type: 'button', onclick: () => { sound('uiTap'); f() } }, t), { seed: 73 + i * 2, grow: [-7, -11], thick: 4 }))))))
       this.el.toggleAttribute('data-da', true); this.el.inert = false
     })
   }

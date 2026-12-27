@@ -1,10 +1,12 @@
-import type { CardId, HandScore, Player, Rules } from '../game/types.ts'
+import type { CardId, HandScore, Level, Player, Rules } from '../game/types.ts'
+import type { Figure, Person } from '../net/protocol.ts'
 import { saveSettings, type Settings, type Stats } from '../app/settings.ts'
 import { h, sound } from './dom.ts'
 import { openAbout, openRules } from './guide.ts'
 import { Hud } from './hud.ts'
 import { keepOffline } from './install.ts'
 import { Menu } from './menu.ts'
+import { Notice, openCode, openInvited, openTogether, openTrouble, openWaiting, type TogetherChoice, type Waiting } from './online.ts'
 import { openHandResult, openMatchResult } from './results.ts'
 import { thing } from './print/things.ts'
 import { openSettings, type SettingsAccess } from './settings.ts'
@@ -16,9 +18,18 @@ export interface OptionInfo { cards: CardId[]; /** zum Vorlesen */ label: string
 /** Oberfläche über der 3D-Szene (DOM). Das Spiel ruft nur diese Methoden. */
 export interface Ui {
   /** Startbildschirm. Erfüllt sich mit der Wahl. `resume` nur, wenn eine Partie offen ist. Einstellungen ändert die Oberfläche selbst über `onSettings`. */
-  menu(o: { resume: boolean; stats: Stats }): Promise<'neu' | 'weiter'>
-  /** Anzeigen während der Partie ein- oder ausblenden. `rules`: Regeln dieser Partie, sie können von den Einstellungen abweichen */
-  game(show: boolean, rules?: Rules): void
+  menu(o: { resume: boolean; stats: Stats }): Promise<'neu' | 'weiter' | 'zuzweit'>
+  /** Zu zweit: einladen, Code eingeben oder zurück an den eigenen Tisch. `seat` zeigt die gewählte Figur */
+  together(o: { me: Person; saved: { them: string | null } | null; seat: (f: Figure) => void }): Promise<TogetherChoice | null>
+  askCode(wrong: boolean): Promise<string | null>
+  waiting(o: { code: string; link: string }): Waiting
+  invited(o: { from: string; rules: Rules; me: Person; saved: { them: string | null } | null; seat: (f: Figure) => void }): Promise<Person | null>
+  /** Blatt mit einer schlechten Nachricht */
+  trouble(title: string, text: string, help?: 'laden' | 'nochmal' | null): Promise<boolean>
+  /** Streifen am oberen Rand: Verbindung, Warten. `null` nimmt ihn weg */
+  notice(text: string | null): void
+  /** Anzeigen während der Partie ein- oder ausblenden. `rules`: Regeln dieser Partie, sie können von den Einstellungen abweichen. `human`: gegen einen Menschen */
+  game(show: boolean, rules?: Rules, human?: boolean): void
   names(me: string, opponent: string): void
   score(score: [number, number], target: number): void
   /** genommene Karten und Scope der laufenden Handrunde, Rest im Stapel */
@@ -41,8 +52,8 @@ export interface Ui {
   skippable(on: boolean, onSkip?: (all: boolean) => void, label?: string): void
   /** Nach der Auszählung, bis „Weiter" getippt wird. Das Protokoll steht in `score` */
   handResult(o: { score: HandScore; total: [number, number]; target: number; names: [string, string] }): Promise<void>
-  /** `score`: Abrechnung der letzten Runde */
-  matchResult(o: { winner: Player; score: HandScore; target: number; total: [number, number]; names: [string, string]; stats: Stats }): Promise<'neu' | 'menue'>
+  /** `score`: Abrechnung der letzten Runde. `level`: wessen Wappentier auf dem Plakat steht */
+  matchResult(o: { winner: Player; score: HandScore; target: number; total: [number, number]; names: [string, string]; stats: Stats; level: Level }): Promise<'neu' | 'menue'>
   /** Die 3D-Grafik ist weg und kommt nicht zurück: Neuladen anbieten */
   lost(on: boolean): void
   /** Ladebalken 0..1, danach ausblenden */
@@ -57,10 +68,10 @@ export interface Ui {
 export function createUi(host: HTMLElement, settings: Settings): Ui {
   let current = settings, changed: (s: Settings) => void = () => {}, quit: () => void = () => {}, paused: (on: boolean) => void = () => {}
   /** Partie wird gerade verlassen: keine neuen Blätter mehr öffnen */
-  let leaving = false, skip: ((all: boolean) => void) | null = null, since = 0, tapped = -9999, gone: { close(): void } | null = null, playing: Rules | null = null
+  let leaving = false, skip: ((all: boolean) => void) | null = null, since = 0, tapped = -9999, gone: { close(): void } | null = null, playing: Rules | null = null, versus = false
   const access: SettingsAccess = { get: () => current, set(patch) { current = { ...current, ...patch }; saveSettings(current); changed(current) } }
 
-  const about = () => openAbout(host), rules = () => openRules(host, playing ?? current.rules), prefs = () => openSettings(host, access, about)
+  const about = () => openAbout(host), rules = () => openRules(host, playing ?? current.rules), prefs = () => openSettings(host, access, about, versus)
   const menu = new Menu(host, access, { rules, settings: prefs, about })
   const pause = () => {
     let asking = false
@@ -68,19 +79,19 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
     const resume = () => { paused(false); hud.pause(false); if (!document.querySelector(':focus-visible')) (document.activeElement as HTMLElement | null)?.blur() }
     paused(true); hud.pause(true)
     const s = openSheet(host, {
-      title: 'Pause', cls: 'klein', closable: true, body: [], onClose: () => { if (!asking) resume() },
+      title: versus ? 'Menü' : 'Pause', cls: 'klein', closable: true, body: [], onClose: () => { if (!asking) resume() },
       foot: [button('Weiterspielen', () => s.close()), button('Regeln', rules), button('Einstellungen', prefs), button('Partie verlassen', () => ask())],
     })
     const ask = () => {
       asking = true; s.close()
       const q = openSheet(host, {
         title: 'Partie verlassen?', cls: 'klein', closable: true, onClose: resume,
-        body: [h('p', null, 'Der Stand bleibt gespeichert. Du kannst im Menü jederzeit weiterspielen.')],
+        body: [h('p', null, versus ? 'Dein Platz bleibt frei. Im Menü kommst du über „Zu zweit“ zurück an den Tisch.' : 'Der Stand bleibt gespeichert. Du kannst im Menü jederzeit weiterspielen.')],
         foot: [button('Verlassen', () => { q.close(); leaving = true; hud.show(false); skip?.(true); quit() }), button('Hierbleiben', () => q.close())],
       })
     }
   }
-  const hud = new Hud(() => pause())
+  const hud = new Hud(() => pause()), notice = new Notice()
   const skipLabel = h('span', null, '')
   const skipper = h('button', { type: 'button', class: 'ueberspringen', hidden: true, onclick: () => {
     // Erst ab dem Moment, in dem der Hinweis zu lesen ist: Ein Tipp vom letzten Stich soll nicht die Show kosten
@@ -92,13 +103,19 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
     e.preventDefault(); skipper.click()
   })
   // Die Fläche liegt unter der Anzeige, „Menü“ bleibt erreichbar
-  host.append(skipper, hud.el, menu.el)
+  host.append(skipper, hud.el, menu.el, notice.el)
   // Ohne diesen Zuhörer zeigt Safari auf dem iPhone keine gedrückten Knöpfe
   host.addEventListener('touchstart', () => {}, { passive: true })
 
   return {
     menu(o) { leaving = false; playing = null; closeAll(host); hud.show(false); return menu.ask(o) },
-    game(show, r) { playing = show ? r ?? null : null; if (show) { leaving = false; if (menu.byKeyboard) hud.focusHand(); menu.byKeyboard = false } else closeAll(host); hud.show(show) },
+    together: (o) => openTogether(host, o),
+    askCode: (wrong) => openCode(host, wrong),
+    waiting: (o) => openWaiting(host, o),
+    invited: (o) => openInvited(host, o),
+    trouble: (title, text, help) => { closeAll(host); return openTrouble(host, title, text, help) },
+    notice: (text) => notice.show(text),
+    game(show, r, human = false) { playing = show ? r ?? null : null; versus = show && human; if (show) { leaving = false; if (menu.byKeyboard) hud.focusHand(); menu.byKeyboard = false } else closeAll(host); hud.show(show) },
     names: (me, opponent) => hud.setNames(me, opponent),
     score: (s, target) => hud.score(s, target),
     piles: (cards, scope) => hud.piles(cards, scope),

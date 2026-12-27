@@ -1,5 +1,5 @@
 // Kassenzettel der Handrunde („Il conto") und Plakat am Ende der Partie
-import { OPPONENTS, type Stats } from '../app/settings.ts'
+import type { Stats } from '../app/settings.ts'
 import type { HandScore, Level, Player, ScoreLine } from '../game/types.ts'
 import { h, svg, type Kid } from './dom.ts'
 import { elephant, owl, rooster } from './print/animals.ts'
@@ -77,8 +77,8 @@ function record(s: Stats) {
   return `Bisher ${list.filter(([n]) => n).map((x) => many(...x)).join(', ')}.${s.bestHand ? ` Beste Runde: ${many(s.bestHand, 'Punkt', 'Punkte')}.` : ''}`
 }
 
-export function openMatchResult(host: HTMLElement, o: { winner: Player; score: HandScore; target: number; total: [number, number]; names: [string, string]; stats: Stats }): Promise<'neu' | 'menue'> {
-  const won = o.winner === 0, level = (Object.keys(OPPONENTS) as Level[]).find((l) => OPPONENTS[l] === o.names[1]) ?? 'mittel'
+export function openMatchResult(host: HTMLElement, o: { winner: Player; score: HandScore; target: number; total: [number, number]; names: [string, string]; stats: Stats; level: Level }): Promise<'neu' | 'menue'> {
+  const won = o.winner === 0, { level } = o
   return new Promise((ok) => {
     let choice: 'neu' | 'menue' = 'menue'
     const again = button('Noch eine Partie', () => { choice = 'neu'; s.close() })

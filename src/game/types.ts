@@ -28,6 +28,12 @@ export interface Rules {
   reBello: boolean
 }
 export const DEFAULT_RULES: Rules = { target: 11, assoPigliaTutto: false, primiera: true, napola: false, reBello: false }
+/** Unbekannte Werte durch die Vorgabe ersetzen. Regeln kommen auch aus dem Speicher und über das Netz. */
+export function goodRules(r: unknown): Rules {
+  const own = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
+  const kept = Object.fromEntries(Object.entries(DEFAULT_RULES).map(([k, v]) => [k, typeof own[k] === typeof v ? own[k] : v])) as unknown as Rules
+  return { ...kept, target: ([11, 16, 21] as const).find((n) => n === kept.target) ?? DEFAULT_RULES.target }
+}
 
 export interface Move {
   card: CardId

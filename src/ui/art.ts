@@ -15,6 +15,12 @@ export const crest = (level: Level): Print => ({ w, h }) => {
   const code = { leicht: rooster({ body: 'papier', paper: 'rot', comb: 'tusche' }), mittel: owl({ body: 'papier', paper: 'rot' }), schwer: elephant({ body: 'papier', paper: 'rot', cloth: 'tusche' }) }[level], size = h * 0.84
   return place(code, w - size - h * 0.16, (h - size) / 2, size, size)
 }
+/** Rand eines Luftpost-Umschlags: schräge Streifen in Rot und Petrol, in der Mitte bleibt das Papier frei */
+export const airmail: Print = ({ w, h }) => {
+  const rim = 5.5, step = 27; let red = '', green = ''
+  for (let x = -h * 0.6, i = 0; x < w + h * 0.6; x += step / 2, i++) { const d = `M${x.toFixed(1)} ${h}h7.5L${(x + 7.5 + h * 0.6).toFixed(1)} 0h-7.5Z`; if (i % 2) green += d; else red += d }
+  return `<path class="platte" d="${red}" fill="${INK.rot}"/><path class="platte" d="${green}" fill="${INK.petrol}"/><path d="M${rim} ${rim + 0.6}L${w - rim} ${rim - 0.4}L${w - rim - 0.5} ${h - rim}L${rim - 0.4} ${h - rim - 0.5}Z" fill="${INK.papier}"/>`
+}
 /** Der Kaffee, um den gespielt wurde: ausgespart auf dunkler Platte, `ground` ist deren Farbe */
 export const espresso = (ground: Ink) => { const G = INK[ground], W = INK.papier; return `<svg viewBox="0 0 208 176" aria-hidden="true">
 <path d="M10 142c34-4 140-4 172 0-3 15-34 26-86 26S13 157 10 142z" fill="${W}"/><path d="M36 152c30 8 92 8 122-1" fill="none" stroke="${G}" stroke-width="2.6" stroke-linecap="round"/>

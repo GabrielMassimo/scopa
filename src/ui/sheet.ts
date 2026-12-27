@@ -79,10 +79,10 @@ export function openSheet(host: HTMLElement, o: SheetOptions): Sheet {
 /** Alle offenen Blätter ohne Rückfrage schließen */
 export function closeAll(host: HTMLElement) { host.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close()) }
 
-/** Knopf für ein Blatt. Der rote Abschnitt reißt erst ab, dann geschieht, was er sagt: Das Blatt geht, während er noch fällt */
+/** Knopf für ein Blatt. Der rote Abschnitt reißt erst ab, dann geschieht, was er sagt: Das Blatt geht, während er noch fällt. Mit `data-bleibt` bleibt er dran */
 export function button(text: string, onclick: () => void, cls = '', sub?: string): HTMLButtonElement {
   const el = h('button', { type: 'button', class: cls, onclick: () => {
-    if (!el.classList.contains('blatt-abriss')) { sound('uiTap'); onclick(); return }
+    if (!el.classList.contains('blatt-abriss') || el.hasAttribute('data-bleibt')) { sound('uiTap'); onclick(); return }
     if (el.hasAttribute('data-ab')) return
     sound('uiTap')
     void Promise.race([tearOff(el), new Promise((ok) => setTimeout(ok, 300))]).then(() => { if (el.isConnected && el.closest('dialog')?.open !== false) onclick() })

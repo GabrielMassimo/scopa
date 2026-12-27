@@ -1,6 +1,6 @@
 # Scopa
 
-Das Kartenspiel Scopa mit sizilianischen Karten, in 3D auf einem Marmortisch. Läuft im Browser und als App auf dem Homescreen, auch ohne Netz.
+Das Kartenspiel Scopa mit sizilianischen Karten, in 3D auf einem Marmortisch. Läuft im Browser und als App auf dem Homescreen, gegen den Computer auch ohne Netz. Zu zweit spielt man über einen Link oder Code.
 
 Spielen: https://gabrielmassimo.github.io/scopa/
 
@@ -12,6 +12,8 @@ npm run dev
 ```
 
 Jeder Upload auf `main` wird gebaut und online gestellt (`.github/workflows/deploy.yml`).
+
+Das Spiel zu zweit braucht einen kleinen Server, siehe [docs/ONLINE.md](docs/ONLINE.md).
 
 ## Quellen
 

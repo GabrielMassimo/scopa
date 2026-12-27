@@ -1,5 +1,7 @@
 // Blätter „Regeln" und „Über dieses Spiel"
 import type { Rules, Suit } from '../game/types.ts'
+import { hasServer } from '../net/address.ts'
+import { DAYS } from '../net/protocol.ts'
 import { cardPic } from './cardpic.ts'
 import { h, type Kid } from './dom.ts'
 import { installPart } from './install.ts'
@@ -43,6 +45,8 @@ export function openRules(host: HTMLElement, rules: Rules) {
         h('table', null, h('tbody', null, h('tr', null, h('th', { scope: 'row' }, 'Karte'), ...values.map(([k]) => h('td', null, k))), h('tr', null, h('th', { scope: 'row' }, 'Wert'), ...values.map(([, v]) => h('td', null, v))))),
         sum(cardPic('ori', 7), cardPic('coppe', 7), cardPic('spade', 6), cardPic('bastoni', 1), '= 76'),
         p('Fehlt dir eine Farbe ganz und dem anderen nicht, geht der Punkt an ihn.')) : null,
+      hasServer ? part('Zu zweit', p('Im Menü liegt ein Umschlag. Damit lädst du jemanden ein, der woanders sitzt: Schick den Link, oder lies den Code vor. Wer einlädt, bestimmt die Hausregeln.'),
+        p('Bricht die Verbindung ab, macht das nichts. Der Tisch bleibt stehen, und du kommst über den Umschlag zurück.')) : null,
       part('Hausregeln', p('In jeder Familie wird ein bisschen anders gespielt. In den Einstellungen änderst du das für die nächste Partie:'),
         ...houseRules().map((r) => p(b(r.title), (rules as unknown as Record<string, boolean>)[r.key] ? ' (ist an)' : '', h('br', null), r.text))),
       part('Am Tisch gerufen', terms(['Pari!', 'Gleichstand!'], ['Il conto', 'Die Rechnung, bitte.'], ['Vittoria!', 'Sieg!'], ['Peccato!', 'Schade!'], ['Amunì.', 'Auf geht’s. Sizilianisch, wie die nächsten drei.'], ['Assèttati.', 'Setz dich.'], ['Talìa, talìa…', 'Schau, schau …'], ['Bedda matri!', 'Du lieber Himmel!'])),
@@ -71,7 +75,8 @@ export function openAbout(host: HTMLElement) {
       part('Café und Gäste', p('Bilder: nach Vorlagen des Entwicklers.')),
       part('Schriften', p(link('https://fonts.google.com/specimen/Rakkas', 'Rakkas'), ', © 2016 Zeynep Akay'), p(link('https://github.com/theleagueof/league-gothic', 'League Gothic'), ', © 2010 The League Gothic Project Authors'), p(link('https://github.com/googlefonts/RokkittFont', 'Rokkitt'), ', © 2016 The Rokkit Project Authors'),
         p('Alle drei unter der ', link('https://openfontlicense.org', 'SIL Open Font License 1.1'), '.')),
-      part('Technik', p('3D-Darstellung mit ', link('https://threejs.org', 'three.js'), ' (MIT-Lizenz). Alles läuft auf deinem Gerät: Partie, Bilanz und Einstellungen werden nur hier gespeichert.'), p(link('./lizenzen.txt', 'Alle Lizenztexte'))),
+      part('Technik', p('3D-Darstellung mit ', link('https://threejs.org', 'three.js'), ' (MIT-Lizenz). Alles läuft auf deinem Gerät: Partie, Bilanz und Einstellungen werden nur hier gespeichert.'),
+        hasServer ? p(`Spielst du zu zweit, gehen dein Name, deine Figur und die Züge über einen Server bei Cloudflare. Steht ihr auf, wird der Tisch dort gelöscht, sonst nach ${DAYS} Tagen Ruhe.`) : null, p(link('./lizenzen.txt', 'Alle Lizenztexte'))),
     ],
     foot: [button('Fertig', () => sheet.close())],
   })

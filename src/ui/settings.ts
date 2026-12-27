@@ -20,7 +20,7 @@ export const houseRules = () => HOUSE_RULES.filter((r) => r.key in DEFAULT_RULES
 
 let seed = 0
 /** Mehrere Wörter, das gewählte ist eingekringelt */
-function choice<T extends string | number>(label: string, list: [T, string][], value: T, pick: (v: T) => void): HTMLElement {
+export function choice<T extends string | number>(label: string, list: [T, string][], value: T, pick: (v: T) => void): HTMLElement {
   const name = uid('wahl')
   return h('div', { class: 'wahl-zeile', role: 'radiogroup', 'aria-labelledby': `${name}-titel` }, h('b', { id: `${name}-titel` }, label),
     h('div', { class: 'wahl-worte' }, ...list.map(([v, t]) => circle(h('label', { class: 'wort' }, h('input', { type: 'radio', class: 'verdeckt', name, checked: v === value, onchange: () => { sound('uiTap'); pick(v) } }), t), { seed: ++seed }))))
@@ -39,7 +39,7 @@ function volume(label: string, value: number, set: (v: number) => void, done?: (
   return h('div', { class: 'wahl-zeile' }, h('label', { for: id }, h('b', null, label)), matchstick(input), out)
 }
 
-export function openSettings(host: HTMLElement, a: SettingsAccess, onAbout: () => void) {
+export function openSettings(host: HTMLElement, a: SettingsAccess, onAbout: () => void, versus = false) {
   const s = a.get(), started = s.quality
   const reload = h('div', { class: 'wahl-hinweis', role: 'status' })
   const quality = (v: Settings['quality']) => {
@@ -47,7 +47,7 @@ export function openSettings(host: HTMLElement, a: SettingsAccess, onAbout: () =
     reload.replaceChildren(...(v === started ? [] : [h('p', null, 'Wirkt nach dem Neuladen. Deine Partie bleibt gespeichert.'), button('Jetzt neu laden', () => location.reload(), 'blatt-verweis')]))
   }
   const sheet = openSheet(host, {
-    title: 'Einstellungen', sub: 'Regeln gelten ab der nächsten Partie.', closable: true, cls: 'einstellungen',
+    title: 'Einstellungen', sub: versus ? 'An diesem Tisch bleiben die Regeln, wie sie sind. Änderungen gelten, wenn du neu einlädst.' : 'Regeln gelten ab der nächsten Partie.', closable: true, cls: 'einstellungen',
     body: [
       choice('Punkte zum Sieg', [[11, '11'], [16, '16'], [21, '21']], s.rules.target, (target) => a.set({ rules: { ...a.get().rules, target } })),
       ...houseRules().map((r) => yesNo(r.title, r.brief, rulesOf(s.rules)[r.key] ?? false, (on) => a.set({ rules: { ...a.get().rules, [r.key]: on } }))),

@@ -50,10 +50,10 @@
 @container start (min-aspect-ratio: 1/1) {
   .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.43 / 374, (53cqh - var(--u) - 34px) / 246); --e: var(--b); height: 53cqh; padding-top: 9px; display: grid; grid: 'pack leute' auto 'pack satz' auto 'mehr haupt' auto / 1fr auto; align-content: space-evenly; justify-items: center; padding-inline: calc(var(--l) + 3cqw) calc(var(--r) + 5cqw); }
   .schachtel { grid-area: pack; --p: calc(1.28 * var(--e)); margin: 0; align-self: center; }
-  .gegner { grid-area: leute; margin: 0; padding-top: calc(27 * var(--e)); } .holz.leicht { margin-bottom: calc(5 * var(--e)); } .holz.schwer { margin-bottom: calc(-6 * var(--e)); --dreh: 2.8deg; } .satz { grid-area: satz; margin-top: calc(12 * var(--e)); } .haupt { grid-area: haupt; margin: calc(12 * var(--e)) 0 0 calc(-26 * var(--e)); } .verweise { grid-area: mehr; align-self: end; margin: 0 0 0 5cqw; }
+  .gegner { grid-area: leute; margin: 0; padding-top: calc(27 * var(--e)); } .holz.leicht { margin-bottom: calc(5 * var(--e)); } .holz.schwer { margin-bottom: calc(-6 * var(--e)); --dreh: 2.8deg; } .satz { grid-area: satz; margin-top: calc(12 * var(--e)); } .haupt { grid-area: haupt; margin: calc(12 * var(--e)) 0 0 calc(-26 * var(--e)); } .unten { grid-area: mehr; align-self: end; margin: 0 0 0 5cqw; }
 }
 /* Sehr flach (Telefon quer mit Browserleisten): Die Espressotasse reicht weiter herein */
-@container start (min-aspect-ratio: 5/2) { .verweise { margin-left: 9cqw; } }
+@container start (min-aspect-ratio: 5/2) { .unten { margin-left: 9cqw; } }
 @container start (min-aspect-ratio: 1/1) and (max-height: 700px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.46 / 374); --e: min(var(--b), (53cqh - var(--u) - 24px) / 184); padding-top: 13px; } .schachtel { --p: calc(1.16 * var(--e)); margin-top: calc(9 * var(--e)); } .gegner { padding-top: calc(26 * var(--e)); } .haupt { margin-top: calc(10 * var(--e)); } }
 /* Kleines Telefon quer: Die Namen brauchen die Breite */
-@container start (min-aspect-ratio: 1/1) and (max-width: 740px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.505 / 374); padding-inline: 2cqw 4cqw; } .schachtel { --p: calc(1.04 * var(--e)); } .verweise { margin-left: 7cqw; gap: 3px; } .verweise button { padding: 0 5px; } .haupt { margin-left: calc(-14 * var(--e)); } }
+@container start (min-aspect-ratio: 1/1) and (max-width: 740px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.505 / 374); padding-inline: 2cqw 4cqw; } .schachtel { --p: calc(1.04 * var(--e)); } .unten { margin-left: 4cqw; } .verweise { gap: 3px; } .verweise button { padding: 0 5px; } .haupt { margin-left: calc(-14 * var(--e)); } }

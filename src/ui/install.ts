@@ -15,8 +15,19 @@ const standalone = () => matchMedia('(display-mode: standalone)').matches || (na
 export function keepOffline() {
   try {
     if (!import.meta.env.PROD || framed() || !/^https?:$/.test(location.protocol) || !document.querySelector('link[rel=manifest]') || !('serviceWorker' in navigator)) return
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {})
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).then((r) => r.update()).catch(() => {})
   } catch { /* Seite ohne Service Worker */ }
+}
+/** Lädt neu und wartet vorher kurz, bis eine neue Fassung bereitliegt. Sonst käme noch einmal die alte */
+export async function reloadFresh() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration()
+    if (reg) await Promise.race([new Promise((ok) => setTimeout(ok, 12_000)), (async () => {
+      await reg.update(); const next = reg.installing ?? reg.waiting; if (!next) return
+      await new Promise<void>((ok) => { const look = () => { if (next.state === 'activated' || next.state === 'redundant') ok() }; next.addEventListener('statechange', look); look() })
+    })()])
+  } catch { /* dann eben so */ }
+  location.reload()
 }
 /** Abschnitt „Als App", nur dort, wo es geht */
 export function installPart(): HTMLElement | null {

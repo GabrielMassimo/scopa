@@ -3,6 +3,8 @@ import type { Level } from '../game/types.ts'
 
 /** Wer bei welcher Schwierigkeit am Tisch sitzt */
 export const GUEST: Record<Level, GuestId> = { leicht: 'nino', mittel: 'rosalia', schwer: 'turi' }
+/** Umgekehrt, für das Wappentier auf dem Plakat */
+export const LEVEL: Record<GuestId, Level> = { nino: 'leicht', rosalia: 'mittel', turi: 'schwer' }
 
 /** Anlässe für einen Satz des Gegners. „mein" und „dein" aus seiner Sicht: mein = er selbst, dein = der Mensch am Gerät */
 export type Occasion = 'gruss' | 'meineScopa' | 'deineScopa' | 'meinSettebello' | 'deinSettebello' | 'meinFang' | 'deinFang' | 'warten' | 'rundeGut' | 'rundeSchlecht' | 'sieg' | 'niederlage'

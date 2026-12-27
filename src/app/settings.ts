@@ -1,5 +1,6 @@
 import type { QualityLevel } from '../core/util.ts'
-import { DEFAULT_RULES, type Level, type MatchState, type Rules } from '../game/types.ts'
+import { DEFAULT_RULES, goodRules, type Level, type MatchState, type Rules } from '../game/types.ts'
+import { cleanPerson, type Person } from '../net/protocol.ts'
 
 export interface Settings {
   level: Level
@@ -15,18 +16,13 @@ export const DEFAULTS: Settings = { level: 'mittel', rules: DEFAULT_RULES, fx: 0
 /** Gegner je Schwierigkeit */
 export const OPPONENTS: Record<Level, string> = { leicht: 'Cugino Nino', mittel: 'Zia Rosalia', schwer: 'Nonno Turi' }
 
-const KEY = 'scopa-einstellungen', GAME = 'scopa-partie', STATS = 'scopa-bilanz'
+const KEY = 'scopa-einstellungen', GAME = 'scopa-partie', STATS = 'scopa-bilanz', DUELS = 'scopa-bilanz-zu-zweit', ME = 'scopa-ich'
 const read = <T>(key: string): T | null => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null } catch { return null } }
 const write = (key: string, v: unknown) => { try { if (v === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(v)) } catch { /* privater Modus: dann ohne Speicher */ } }
 
 const known = <T>(v: unknown, list: readonly T[], or: T): T => (list.includes(v as T) ? (v as T) : or)
 const part = (v: unknown, or: number) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : or)
 /** Unbekannte Werte durch die Vorgabe ersetzen: Ein beschädigter Speicher darf den Start nie verhindern */
-const goodRules = (r: unknown): Rules => {
-  const own = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
-  const kept = Object.fromEntries(Object.entries(DEFAULT_RULES).map(([k, v]) => [k, typeof own[k] === typeof v ? own[k] : v])) as unknown as Rules
-  return { ...kept, target: known(kept.target, [11, 16, 21] as const, DEFAULT_RULES.target) }
-}
 export const loadSettings = (): Settings => {
   const raw = read<Partial<Settings>>(KEY), s: Partial<Settings> = raw && typeof raw === 'object' ? raw : {}
   return {
@@ -49,8 +45,13 @@ export const saveGame = (g: SavedGame | null) => write(GAME, g)
 
 /** Bilanz gegen die Gegner und Rekorde */
 export interface Stats { won: number; lost: number; scope: number; settebelli: number; bestHand: number }
-export const loadStats = (): Stats => ({ won: 0, lost: 0, scope: 0, settebelli: 0, bestHand: 0, ...read<Partial<Stats>>(STATS) })
-export const saveStats = (s: Stats) => write(STATS, s)
+/** `human`: Partien gegen Menschen zählen für sich */
+export const loadStats = (human = false): Stats => ({ won: 0, lost: 0, scope: 0, settebelli: 0, bestHand: 0, ...read<Partial<Stats>>(human ? DUELS : STATS) })
+export const saveStats = (s: Stats, human = false) => write(human ? DUELS : STATS, s)
+
+/** Name und Figur, mit denen man bei anderen am Tisch sitzt */
+export const loadMe = (): Person | null => { const p = read<Person>(ME); return p ? cleanPerson(p) : null }
+export const saveMe = (p: Person) => write(ME, p)
 
 /** Geschätzte Leistung des Geräts */
 export function autoQuality(): QualityLevel {

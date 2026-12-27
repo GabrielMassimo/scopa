@@ -1,0 +1,11 @@
+{
+  // Einstellungen für Cloudflare. Der Name steht vorn in der Adresse: https://scopa-tisch.<deine-subdomain>.workers.dev
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "scopa-tisch",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-22",
+  // Nur von diesen Seiten aus darf gespielt werden. Mehrere durch Leerzeichen trennen
+  "vars": { "ORIGINS": "https://gabrielmassimo.github.io" },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "exports": { "Room": { "type": "durable-object", "storage": "sqlite" } }
+}

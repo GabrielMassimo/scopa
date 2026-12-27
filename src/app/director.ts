@@ -71,6 +71,13 @@ export class Director {
     for (const c of this.fx.cards) { c.halt(); c.calm(); c.mesh.position.set(0, 0, 0); c.mesh.rotation.set(0, 0, 0); c.root.position.set(0, -20, 0) }
     this.table = []; this.deck = []; this.hands = [[], []]; this.piles = [[], []]; this.onChange()
   }
+  /** Zwei verdeckte Karten tauschen unbemerkt den Platz: Der Gegner spielt eine, von der dieses Gerät bis jetzt nichts wusste */
+  swap(a: CardId, b: CardId) {
+    const turn = (id: CardId) => (id === a ? b : id === b ? a : id), p = this.card(a).pose, q = this.card(b).pose
+    this.hands[1] = this.hands[1].map(turn); this.deck = this.deck.map(turn)
+    for (const id of [a, b]) this.card(id).halt()
+    this.card(a).set(q); this.card(b).set(p)
+  }
   private closeHand(p: Player, dur = 0.35) { this.hands[p].forEach((id, i) => void this.card(id).fly(this.fx.layout.hand(p, this.hands[p].length, i), { dur, ease: outCubic })) }
 
   async perform(ev: GameEvent): Promise<void> {

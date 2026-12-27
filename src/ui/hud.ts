@@ -40,6 +40,8 @@ export class Hud {
   private held = 0
   private picked: number | null = null
   private spots: { key: string; at: Places } | null = null
+  /** Linker Rand einer vollen Hand */
+  private full: { key: string; l: number } | null = null
   private text: { words: string; late: boolean } | null = null
   /** So steht der Hinweis gerade da, damit er nicht bei jeder Meldung neu gemalt wird. `fitted`: dasselbe für die Auswahl */
   private shown = ''
@@ -79,7 +81,7 @@ export class Hud {
     this.names = [me, opponent]
     // Auf dem Block steht nur der Rufname: Nino, Rosalia, Turi
     this.sides.forEach((s, i) => { s.name.textContent = this.names[i]!.split(' ').pop()! })
-    this.label()
+    this.label(); this.arrange()
   }
   score(score: [number, number], target: number) {
     this.state.score = [...score]; this.state.target = target
@@ -163,19 +165,27 @@ export class Hud {
     const p = this.where(), s = this.safe()
     this.placePad(p, s); this.placeChoice(p, s); this.placeHint(p, s)
   }
+  /** Namen von Mitspielern können länger sein als die Spalte, dann wird die Schrift kleiner */
+  private fitNames(k: number) {
+    for (const { name } of this.sides) { name.style.fontSize = ''; const f = (47 * k) / name.offsetWidth; if (f < 1) name.style.fontSize = `${(19 * k * f).toFixed(1)}px` }
+  }
   private placePad(p: Places, s: { t: number; r: number; b: number; l: number }) {
     const { pad, menu } = this
     if (p.wide < 0.5) {
       // Hochformat: Der Block lehnt links am Ärmel des Gegners über der Tischkante, das Menü ragt rechts ins Bild
       const k = clamp((0.6 * p.edge) / 315 + (0.4 * p.w) / 402, 0.9, 1.6)
       put(pad, { '--k': k.toFixed(3), left: 5 + s.l, top: p.edge - PAD.h * k - 2, '--dreh': '-2deg', '--kipp': '0deg' })
+      this.fitNames(k)
       put(menu, { '--k': clamp(k, 1, 1.4).toFixed(3), left: 'auto', right: s.r - 5, ...(this.el.hasAttribute('data-zaehlt') ? { top: s.t + 8, bottom: 'auto' } : { top: 'auto', bottom: p.h - p.edge + 5 }), '--dreh': '1.5deg', '--kipp': '0deg' })
       return
     }
     // Querformat: Der Block liegt zwischen Espresso und Hand, alles neigt sich zur Bildmitte wie die Karten
     // Auf niedrigen Bildschirmen rückt er tiefer, damit er keine Tischkarte berührt
-    const room = p.hand.l - p.cup.r, foot = Math.min(Math.max(s.b + 4, p.h * 0.05), Math.max(4, s.b - 8, p.h - p.below - PAD.h * 0.88 - 6)), k = clamp(Math.min(p.h / 460, (room - 12) / PAD.w, (p.h - foot - p.below - 4) / PAD.h), 0.8, 2.5), left = p.cup.r + (room - PAD.w * k) / 2, lean = (x: number) => `${(((x - p.w / 2) / p.w) * 24).toFixed(1)}deg`
+    // Gemessen wird an drei Handkarten: Ist der andere dran, meldet niemand, wie viele es gerade sind
+    if (this.full?.key !== this.spots!.key) this.full = { key: this.spots!.key, l: places(p.w, p.h, this.lying, 3, null).hand.l }
+    const room = this.full.l - p.cup.r, foot = Math.min(Math.max(s.b + 4, p.h * 0.05), Math.max(4, s.b - 8, p.h - p.below - PAD.h * 0.88 - 6)), k = clamp(Math.min(p.h / 460, (room - 12) / PAD.w, (p.h - foot - p.below - 4) / PAD.h), 0.8, 2.5), left = p.cup.r + (room - PAD.w * k) / 2, lean = (x: number) => `${(((x - p.w / 2) / p.w) * 24).toFixed(1)}deg`
     put(pad, { '--k': k.toFixed(3), left, top: p.h - foot - PAD.h * k, '--dreh': '-2deg', '--kipp': lean(left + (PAD.w * k) / 2) })
+    this.fitNames(k)
     // Das Menü liegt am rechten Rand auf dem Tisch, zwischen dem Reststapel und deinen genommenen Karten
     const m = clamp(p.h / 620, 1, 1.7)
     put(menu, { '--k': m.toFixed(3), left: 'auto', bottom: 'auto', right: s.r + p.w * 0.012, top: p.h < 560 ? p.deck.b + 4 : (p.deck.b + p.pile.t) / 2 - 17 * m, '--dreh': '2deg', '--kipp': lean(p.w * 0.95) })

@@ -26,9 +26,11 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,json,txt}'],
         // Den großen Kartensatz braucht nur der Rechner: Er wird beim Spielen gespeichert, ohne Netz springt sonst der kleine ein
-        globIgnores: ['**/node_modules/**', 'assets/{coppe,spade,bastoni,back}-*.webp', 'assets/ori-{1,2,3,4,5,6,8,9,10}-*.webp'],
+        globIgnores: ['**/node_modules/**', 'auffrischen.js', 'assets/{coppe,spade,bastoni,back}-*.webp', 'assets/ori-{1,2,3,4,5,6,8,9,10}-*.webp'],
         runtimeCaching: [{ urlPattern: /\/assets\/(?:ori|coppe|spade|bastoni|back)-[^/]+\.webp$/, handler: 'CacheFirst', options: { cacheName: 'karten-gross', expiration: { maxEntries: 90 } } }],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+        // Offene Einladungen bekommen gleich die neue Fassung
+        importScripts: ['auffrischen.js'],
         clientsClaim: true, skipWaiting: true, cleanupOutdatedCaches: true,
         navigateFallback: 'index.html', navigateFallbackDenylist: [/\.txt$/],
       },
