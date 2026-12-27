@@ -1,6 +1,7 @@
 import { outCubic, outBack } from '../core/ease.ts'
 import type { CardView, Pose } from '../cards/card.ts'
 import { CARD_T } from '../cards/geometry.ts'
+import { DECK_THICK } from '../cards/layout.ts'
 import type { Fx } from '../fx/context.ts'
 import { capture, sweepRest } from '../fx/capture.ts'
 import { deal, shuffle, type DealStep } from '../fx/deal.ts'
@@ -15,6 +16,8 @@ export class Director {
   table: CardId[] = []
   hands: [CardId[], CardId[]] = [[], []]
   deck: CardId[] = []
+  /** Wird gerade gegeben, liegt aber vielleicht noch auf dem Reststapel */
+  private leaving: CardId[] = []
   /** Stapel in Reihenfolge, `true` = Scopa-Karte (quer) */
   piles: [{ id: CardId; scopa: boolean }[], { id: CardId; scopa: boolean }[]] = [[], []]
   dealer: Player = 1
@@ -25,23 +28,24 @@ export class Director {
     fx.stage.onResize(() => this.arrange(0))
     fx.stage.beforeDraw = () => this.cover()
   }
-  private covered = new Map<CardView, 1 | 2>()
+  private covered = new Map<CardView, { k: 1 | 2; thick: number }>()
   /**
    * Von Karten mitten im Stapel sieht man nur die Kante und was schräg hervorschaut. Den Rest zeichnen wir nicht, das spart
    * viel Arbeit. Entschieden wird in jedem Bild nach der wirklichen Lage: Wer sich bewegt, ist sofort wieder ganz da.
    */
   private cover() {
-    const now = new Map<CardView, 1 | 2>()
-    const look = (n: number, at: (i: number) => CardView) => {
+    const now: Director['covered'] = new Map()
+    const look = (n: number, at: (i: number) => CardView, thick = 1) => {
       for (let i = 0; i + 1 < n; i++) {
         const a = at(i), b = at(i + 1), p = a.root.position, q = b.root.position, s = a.root.scale.x, dy = q.y - p.y, off = Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z)), turn = Math.abs(a.root.quaternion.dot(b.root.quaternion))
-        if (dy > 0 && dy < CARD_T * 1.2 * s && off < 0.05 && turn > 0.99 && Math.abs(s - b.root.scale.x) < 1e-3 && a.flat && b.flat) now.set(a, off < 0.003 && turn > 0.9997 ? 2 : 1)
+        if (dy > 0 && dy < CARD_T * 1.2 * thick * s && off < 0.05 && turn > 0.99 && Math.abs(s - b.root.scale.x) < 1e-3 && a.flat && b.flat) now.set(a, { k: off < 0.003 && turn > 0.9997 ? 2 : 1, thick })
       }
     }
-    look(this.deck.length, (i) => this.card(this.deck[i]!))
+    const stock = this.leaving.length ? [...this.deck, ...this.leaving] : this.deck
+    look(stock.length, (i) => this.card(stock[i]!), DECK_THICK)
     for (const p of this.piles) look(p.length, (i) => this.card(p[i]!.id))
     for (const c of this.covered.keys()) if (!now.has(c)) c.hide(0)
-    for (const [c, k] of now) if (this.covered.get(c) !== k) c.hide(k)
+    for (const [c, { k, thick }] of now) { const was = this.covered.get(c); if (was?.k !== k || was.thick !== thick) c.hide(k, thick) }
     this.covered = now
   }
   card(id: CardId): CardView { return this.fx.cards[id]! }
@@ -60,7 +64,7 @@ export class Director {
   }
   /** Stand übernehmen, z. B. beim Fortsetzen */
   load(s: HandState) {
-    this.table = [...s.table]; this.hands = [[...s.hands[0]], [...s.hands[1]]]; this.deck = [...s.deck]; this.dealer = s.dealer
+    this.table = [...s.table]; this.hands = [[...s.hands[0]], [...s.hands[1]]]; this.deck = [...s.deck]; this.leaving = []; this.dealer = s.dealer
     this.piles = [0, 1].map((p) => s.piles[p as Player].map((id) => ({ id, scopa: s.scope[p as Player].includes(id) }))) as Director['piles']
     for (const c of this.fx.cards) c.calm()
     this.arrange(0); this.onChange()
@@ -69,7 +73,7 @@ export class Director {
   /** Alles vom Tisch, die Karten liegen außer Sicht */
   clear() {
     for (const c of this.fx.cards) { c.halt(); c.calm(); c.mesh.position.set(0, 0, 0); c.mesh.rotation.set(0, 0, 0); c.root.position.set(0, -20, 0) }
-    this.table = []; this.deck = []; this.hands = [[], []]; this.piles = [[], []]; this.onChange()
+    this.table = []; this.deck = []; this.leaving = []; this.hands = [[], []]; this.piles = [[], []]; this.onChange()
   }
   /** Zwei verdeckte Karten tauschen unbemerkt den Platz: Der Gegner spielt eine, von der dieses Gerät bis jetzt nichts wusste */
   swap(a: CardId, b: CardId) {
@@ -81,7 +85,9 @@ export class Director {
   private closeHand(p: Player, dur = 0.35) { this.hands[p].forEach((id, i) => void this.card(id).fly(this.fx.layout.hand(p, this.hands[p].length, i), { dur, ease: outCubic })) }
 
   async perform(ev: GameEvent): Promise<void> {
-    const { fx } = this, L = fx.layout
+    const { fx } = this, L = fx.layout, aspect = L.aspect
+    // Mitten in der Bewegung gedreht: Karten unterwegs kennen nur ihren alten Platz
+    const turned = () => { if (L.aspect !== aspect) this.arrange(0) }
     if (ev.t === 'deal') {
       const second = other(ev.first), out: DealStep[] = [], order: { id: CardId; target: Player | 'tisch' }[] = []
       for (let i = 0; i < 3; i++) for (const p of [ev.first, second] as const) { const id = ev.hands[p][i]; if (id !== undefined) order.push({ id, target: p }) }
@@ -93,6 +99,7 @@ export class Director {
         for (const c of fx.cards) c.calm()
         this.onChange()
         await shuffle(fx, this.deck.map((id) => this.card(id)), this.deck.map((_, i) => L.deck(i)))
+        turned()
       } else {
         // Die gegebenen Karten nach oben holen, sie waren verdeckt
         const dealt = new Set(order.map((o) => o.id))
@@ -104,15 +111,17 @@ export class Director {
         const to = o.target === 'tisch' ? tablePoses[ev.table!.indexOf(o.id)]! : L.hand(o.target, ev.hands[o.target].length, ev.hands[o.target].indexOf(o.id))
         out.push({ card: this.card(o.id), to, target: o.target })
       }
-      this.deck.length -= order.length
+      this.leaving = this.deck.splice(this.deck.length - order.length)
       this.hands = [[...ev.hands[0]], [...ev.hands[1]]]
       if (ev.table) this.table = [...ev.table]
       this.onChange()
       await deal(fx, out)
+      this.leaving = []
+      turned()
       return
     }
     if (ev.t === 'play') {
-      const aspect = L.aspect, p = ev.player, card = this.card(ev.card)
+      const p = ev.player, card = this.card(ev.card)
       this.hands[p] = this.hands[p].filter((id) => id !== ev.card)
       this.closeHand(p)
       if (!ev.take.length) {
@@ -120,6 +129,7 @@ export class Director {
         this.table.forEach((id, i) => void this.card(id).fly(poses[i]!, { dur: 0.4, ease: outCubic }))
         this.table = next
         await (ev.card === SETTEBELLO ? laySettebello : layCard)(fx, card, poses[next.length - 1]!, p)
+        turned()
         this.onChange()
         return
       }
@@ -132,8 +142,7 @@ export class Director {
       else if (seven) await takeSettebello(fx, take)
       else await capture(fx, take)
       this.settle(p, base)
-      // Mitten im Effekt gedreht: Mitgewirbelte Karten kennen nur ihren alten Platz
-      if (L.aspect !== aspect) this.arrange(0)
+      turned()
       L.table(this.table).forEach((q, i) => void this.card(this.table[i]!).fly(q, { dur: 0.45, ease: outBack }))
       this.onChange()
       return
@@ -144,6 +153,7 @@ export class Director {
       this.table = []
       await sweepRest(fx, ev.cards.map((id) => this.card(id)), ev.player, ev.cards.map((_, i) => L.pile(ev.player, base + i)))
       this.settle(ev.player, base)
+      turned()
       this.onChange()
     }
   }

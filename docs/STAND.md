@@ -12,10 +12,12 @@ Git-Autor ist die anonyme noreply-Adresse von GitHub, nur in diesem Projekt eing
 - Gewöhnliche Karten ruhig (`src/fx/lay`, `capture.ts`, `deal.ts`), Aufwand nur bei Settebello, Scopa, Auszählung und Partieende
 - Oberfläche „Druckwerkstatt" (`src/ui/print` ist der Baukasten, `lab/druck.html` zeigt alle Teile). Schriften: Rakkas, League Gothic, Rokkitt
 - Du stehst überall links, der Gegner rechts (Kellnerblock, Il conto, Auszählung)
+- Der Reststapel liegt quer neben der Hand des Gegners. Je sechs Karten bilden eine Lage, so sieht man, wie oft noch gegeben wird. Größe, Ort und Dicke: `stock`, `deck` und `DECK_THICK` in `src/cards/layout.ts`, `tests/layout.test.ts` prüft für alle Bildformate, dass er frei liegt
 
 ## Zu zweit
 - Eins gegen eins über einen Server bei Cloudflare (`server/`, https://scopa-tisch.carte-siciliane.workers.dev). Er baut sich nach einem Push selbst neu. Einrichten und Aufbau: `docs/ONLINE.md`. Ohne Adresse in `.env.production` zeigt das Menü den Umschlag nicht an
 - Der Spielablauf (`src/app/game.ts`) kennt nur einen „Partner": `Computer` (`src/app/partner.ts`) oder `Remote` (`src/net/remote.ts`)
+- Der Name ist freiwillig. Ohne Namen heißt man wie seine Figur (`FIGURE_NAMES` in `src/net/protocol.ts`)
 - Es gelten die Hausregeln von dem, der einlädt. Partien zu zweit haben eine eigene Bilanz
 - Vorschaubild für verschickte Links: `public/vorschau.jpg`, neu mit `node scripts/make-preview.mjs`
 

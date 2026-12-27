@@ -1,6 +1,6 @@
 import type { QualityLevel } from '../core/util.ts'
 import { DEFAULT_RULES, goodRules, type Level, type MatchState, type Rules } from '../game/types.ts'
-import { cleanPerson, type Person } from '../net/protocol.ts'
+import { cleanName, cleanPerson, type Person } from '../net/protocol.ts'
 
 export interface Settings {
   level: Level
@@ -49,8 +49,8 @@ export interface Stats { won: number; lost: number; scope: number; settebelli: n
 export const loadStats = (human = false): Stats => ({ won: 0, lost: 0, scope: 0, settebelli: 0, bestHand: 0, ...read<Partial<Stats>>(human ? DUELS : STATS) })
 export const saveStats = (s: Stats, human = false) => write(human ? DUELS : STATS, s)
 
-/** Name und Figur, mit denen man bei anderen am Tisch sitzt */
-export const loadMe = (): Person | null => { const p = read<Person>(ME); return p ? cleanPerson(p) : null }
+/** Name und Figur, mit denen man bei anderen am Tisch sitzt. Ohne Namen bleibt er hier leer, damit das Feld beim nächsten Mal auch leer ist */
+export const loadMe = (): Person | null => { const p = read<Person>(ME), me = cleanPerson(p); return me && { ...me, name: cleanName(p!.name) } }
 export const saveMe = (p: Person) => write(ME, p)
 
 /** Geschätzte Leistung des Geräts */

@@ -118,7 +118,7 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
     game(show, r, human = false) { playing = show ? r ?? null : null; versus = show && human; if (show) { leaving = false; if (menu.byKeyboard) hud.focusHand(); menu.byKeyboard = false } else closeAll(host); hud.show(show) },
     names: (me, opponent) => hud.setNames(me, opponent),
     score: (s, target) => hud.score(s, target),
-    piles: (cards, scope) => hud.piles(cards, scope),
+    piles: (cards, scope, deck) => hud.piles(cards, scope, deck),
     turn: (p, table, lying) => hud.turn(p, table, lying),
     spot: (on) => hud.spot(on),
     speak: (text, at, dur) => hud.speak(text, at, dur),

@@ -1,12 +1,10 @@
 import * as THREE from 'three'
 import { reducedMotion, type QualityLevel } from '../../core/util.ts'
 import type { Stage } from '../stage.ts'
-import { framing } from '../camera.ts'
+import { framing, STONE_R } from '../camera.ts'
 import { picture } from '../salon/pictures.ts'
 import { HALF, makeVeins, nearestGrid, Spread, type VeinGraph } from './veins.ts'
 
-/** Radius der Steinplatte. Man sieht nur die hintere Kante, flach gebogen wie im Bild */
-export const STONE_R = 30
 /** So breit ist eine Kachel der gemalten Platte in der Welt */
 const TILE = 6.6
 const GRID = 128, WAVES = 4

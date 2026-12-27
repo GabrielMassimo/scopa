@@ -1,12 +1,14 @@
 // Vor der Partie zu zweit: einladen, dazusetzen, zurückkommen. Am Ende sitzen beide am Tisch, oder es geht zurück ins Menü.
 import type { Rules } from '../game/types.ts'
 import { keepInvite } from '../net/address.ts'
-import type { Figure, Person } from '../net/protocol.ts'
+import { type Figure, FIGURE_NAMES, type Person } from '../net/protocol.ts'
 import { abandon, loadTable, Lost, Remote, type SavedTable } from '../net/remote.ts'
 import type { Ui } from '../ui/ui.ts'
 import { loadMe, saveMe } from './settings.ts'
 
 const PATIENCE = 12_000
+/** So sieht einen der andere: Ohne eigenen Namen heißt man wie seine Figur */
+const named = (p: Person): Person => ({ ...p, name: p.name || FIGURE_NAMES[p.figure] })
 /** Überschrift, Satz, und was hilft */
 export function lostText(why: Lost['why'], name = 'Dein Gegenüber'): [title: string, text: string, help: 'laden' | 'nochmal' | null] {
   switch (why) {
@@ -38,13 +40,13 @@ export async function lobby(ui: Ui, rules: () => Rules, seat: (f: Figure) => voi
     await t.begun(); return t
   }
   const visit = async (code: string, me: Person | null) => {
-    if (saved?.code === code) return back(saved)
+    if (saved?.code === code) return back(me ? { ...saved, me: named(me) } : saved)
     const t = table = Remote.visit(code), seen = await busy(t.look(PATIENCE))
-    if (seen === 'placed') { t.resume(me ?? loadMe() ?? nobody); if (!t.them) { give(); return waiting(t) } }
+    if (seen === 'placed') { t.resume(named(me ?? loadMe() ?? nobody)); if (!t.them) { give(); return waiting(t) } }
     else {
       const known = me ?? (await ui.invited({ from: seen.host.name, rules: seen.rules, me: loadMe() ?? nobody, saved, seat }))
       if (!known) { t.pause(); return null }
-      saveMe(known); await busy(t.sit(known))
+      saveMe(known); await busy(t.sit(named(known)))
     }
     // Den alten Tisch erst aufgeben, wenn der neue Platz sicher ist
     give(); await t.begun(); return t
@@ -60,8 +62,8 @@ export async function lobby(ui: Ui, rules: () => Rules, seat: (f: Figure) => voi
     if (way !== null) return await reach(() => visit(way, null))
     const pick = await ui.together({ me: loadMe() ?? nobody, saved, seat }); if (!pick) return null
     saveMe(pick.me)
-    if (pick.act === 'zurueck' && saved) return await reach(() => back({ ...saved, me: pick.me }))
-    if (pick.act === 'einladen') return await reach(async () => { const t = table = Remote.invite(pick.me, rules()); await busy(t.seated(PATIENCE)); give(); return await waiting(t) })
+    if (pick.act === 'zurueck' && saved) return await reach(() => back({ ...saved, me: named(pick.me) }))
+    if (pick.act === 'einladen') return await reach(async () => { const t = table = Remote.invite(named(pick.me), rules()); await busy(t.seated(PATIENCE)); give(); return await waiting(t) })
     for (let wrong = false; ; wrong = true) {
       const code = await ui.askCode(wrong); if (!code) return null
       try { return await reach(() => visit(code, pick.me)) } catch (e) { if (!(e instanceof Lost) || e.why !== 'unbekannt') throw e }

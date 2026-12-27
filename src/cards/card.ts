@@ -59,8 +59,9 @@ export class CardView {
     const q = this.root.quaternion, m = this.mesh
     return Math.abs(1 - 2 * (q.x * q.x + q.z * q.z)) > 0.9995 && this.u.uBend.value.y === 0 && this.u.uTwist.value === 0 && m.position.y === 0 && m.rotation.x === 0 && m.rotation.z === 0
   }
-  /** Verdeckt im Stapel. 1 = nur die Unterseite weglassen, 2 = genau bedeckt, nur die Kante zeichnen. Der Schatten kommt von der obersten Karte. */
-  hide(k: 0 | 1 | 2) {
+  /** Verdeckt im Stapel. 1 = nur die Unterseite weglassen, 2 = genau bedeckt, nur die Kante zeichnen. Der Schatten kommt von der obersten Karte. `thick`: so viel dicker füllt sie die Lücke zur nächsten */
+  hide(k: 0 | 1 | 2, thick = 1) {
+    this.mesh.scale.y = thick
     const m = this.mesh.material as unknown as THREE.Material[]
     const q = this.root.quaternion, up = 1 - 2 * (q.x * q.x + q.z * q.z) > 0
     m[0]!.visible = k === 0 || (k === 1 && up); m[1]!.visible = k === 0 || (k === 1 && !up); this.mesh.castShadow = k === 0

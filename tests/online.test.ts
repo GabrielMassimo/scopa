@@ -147,7 +147,7 @@ describe('Fremde Eingaben', () => {
     expect(cleanName('  Marco  ')).toBe('Marco'); expect(cleanName('Anna Maria')).toBe('Anna Maria'); expect(cleanName('Jörg-Éloïse')).toBe('Jörg-Éloïse')
     expect(cleanName('<b>*Eva*</b>')).not.toMatch(/[<>*]/); expect(cleanName('Bartholomäus der Große')).toHaveLength(12)
     for (const bad of ['', '   ', '🙂', '...', 'du', ' DU ', null, 7, {}]) expect(cleanName(bad)).toBe('')
-    expect(cleanPerson({ name: '', figure: 'x' })).toEqual({ name: 'Gast', figure: 'nino' }); expect(cleanPerson('x')).toBe(null); expect(cleanPerson(null)).toBe(null)
+    expect(cleanPerson({ name: '', figure: 'x' })).toEqual({ name: 'Nino', figure: 'nino' }); expect(cleanPerson({ name: ' ', figure: 'rosalia' })).toEqual({ name: 'Rosalia', figure: 'rosalia' }); expect(cleanPerson('x')).toBe(null); expect(cleanPerson(null)).toBe(null)
   })
   it('Codes: sechs Ziffern, egal wie getippt', () => {
     expect(readCode('482 913')).toBe('482913'); expect(readCode(' 482-913 ')).toBe('482913'); expect(readCode('48291')).toBe(null); expect(readCode('4829133')).toBe(null); expect(readCode('')).toBe(null)

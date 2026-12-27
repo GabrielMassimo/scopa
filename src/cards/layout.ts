@@ -1,12 +1,15 @@
 import * as THREE from 'three'
 import { lerp, smooth } from '../core/util.ts'
 import type { CardId, Player } from '../game/types.ts'
+import { framing, STONE_R } from '../stage/camera.ts'
 import { CARD_T, CARD_H } from './geometry.ts'
 import { pose, type Pose } from './card.ts'
 
 /** Fester kleiner Winkel je Karte, damit es wie von Hand gelegt aussieht */
 const jitter = (id: CardId, k = 1) => (Math.sin(id * 127.1 + k * 311.7) * 43758.5453) % 1
 export const rest = CARD_T / 2 + 0.004
+/** Im Reststapel liegt jede Karte so viel dicker auf der nächsten, sonst sähe man ihn im steilen Blick kaum schrumpfen */
+export const DECK_THICK = 1.5
 
 /**
  * Wo Karten liegen, je nach Bildformat (aspect = Breite / Höhe).
@@ -15,11 +18,18 @@ export const rest = CARD_T / 2 + 0.004
 export class Layout {
   aspect = 0.46
   get wide() { return smooth(0.6, 1.35, this.aspect) }
+  /** Vom Tisch ist nach links und rechts so viel zu sehen */
+  private get reach() { return Math.max(2.25, lerp(4.88, 4.04, this.wide) * this.aspect) }
+  /** Reststapel: Mitte und Größe. Hochkant liegt er gleich neben der Hand des Gegners und rückt nach rechts, sobald daneben auch dessen Stapel ins Bild passt */
+  private get stock() {
+    const r = this.reach, scale = lerp(0.62, 0.78, smooth(4.6, 5.9, r))
+    return { x: this.wide < 0.5 ? Math.max(1.35, Math.min(2.7, r - 1)) : Math.min(5.9, r - 0.32) - (CARD_H / 2) * scale, scale }
+  }
 
   /** Plätze der Tischkarten: so groß, wie der Platz es zulässt, höchstens zwei Reihen. Die Reihenfolge bleibt. */
   table(ids: readonly CardId[]): Pose[] {
     const n = ids.length, w = this.wide, big = w > 0.5
-    const cols = big ? (n <= 7 ? n : Math.ceil(n / 2)) : n <= 4 ? n : Math.max(3, Math.ceil(n / 2)), rows = Math.max(1, Math.ceil(n / Math.max(1, cols)))
+    const cols = big ? (n <= (this.reach < 4.6 ? 5 : this.reach < 5.6 ? 6 : 7) ? n : Math.ceil(n / 2)) : n <= 4 ? n : Math.max(3, Math.ceil(n / 2)), rows = Math.max(1, Math.ceil(n / Math.max(1, cols)))
     const scale = big ? (rows === 1 ? 1.06 : 0.76) : cols <= 3 ? (rows === 1 ? 1.2 : 0.95) : cols === 4 ? (rows === 1 ? 1 : 0.95) : cols === 5 ? 0.8 : 0.67
     const dx = scale * (big ? 1.1 : cols <= 3 ? 1.1 : 1.065), dz = (CARD_H + 0.09) * scale, zMid = lerp(rows === 1 ? 0.2 : 0.22, rows === 1 ? -0.12 : -0.02, w)
     return ids.map((id, i) => {
@@ -41,13 +51,20 @@ export class Layout {
   /** Eigener Stapel genommener Karten. Scopa-Karten liegen quer und offen darin. */
   pile(player: Player, index: number, scopa = false): Pose {
     const w = this.wide, s = lerp(player === 0 ? 0.56 : 0.46, 0.78, w)
-    const x = player === 0 ? lerp(2.24, 5.35, w) : lerp(2.26, -5.35, w), z = player === 0 ? lerp(2.0, 1.9, w) : lerp(-1.62, -0.75, w), side = player === 0 || w < 0.5 ? 1 : -1
+    // Breit liegen beide Stapel außen, aber nie weiter, als man sieht
+    const x = player === 0 ? (w < 0.5 ? lerp(2.24, 5.35, w) : Math.min(5.35, this.reach - 0.95)) : w < 0.5 ? this.stock.x + (CARD_H / 2) * (this.stock.scale + s) + 0.04 : -Math.min(5.35, this.reach - lerp(0.3, 0.5, smooth(4.8, 5.4, this.reach))), z = player === 0 ? lerp(2.0, 1.9, w) : lerp(-1.62, -0.75, w)
+    // Hochkant liegt links vom Stapel des Gegners gleich der Reststapel: Seine Scopa-Karten schauen dort nur so weit heraus, wie sie breiter sind
+    const side = player === 0 ? 1 : w < 0.5 ? 0 : -1
     return pose(x + (scopa ? -0.42 * s * side : 0) + jitter(index, 4) * 0.02, rest + index * CARD_T * 1.02 * s, z + jitter(index, 5) * 0.02, { yaw: jitter(index, 6) * 0.08 + (scopa ? Math.PI / 2 : 0), faceDown: !scopa, scale: s })
   }
-  /** Rest des Kartenstapels, hinten rechts neben dem Ellbogen des Gegners */
+  /**
+   * Rest des Kartenstapels, hinten rechts an der Tischkante neben dem Ellbogen des Gegners. Er liegt quer, anders als die genommenen
+   * Karten. Je sechs Karten, so viele werden auf einmal gegeben, bilden eine Lage: Man sieht, wie oft es noch neue Karten gibt.
+   */
   deck(index: number): Pose {
-    const w = this.wide, s = lerp(0.46, 0.78, w)
-    return pose(lerp(1.72, 5.35, w), rest + index * CARD_T * s, lerp(-1.64, -0.75, w), { faceDown: true, yaw: jitter(index, 7) * 0.02, scale: s })
+    // Die Tischkante ist gebogen: Gemessen wird in der rechten Hälfte, dort kommt sie näher
+    const { x, scale: s } = this.stock, edge = framing(this.aspect).edgeZ + STONE_R - Math.sqrt(STONE_R ** 2 - (x + s / 2) ** 2), layer = Math.floor(index / 6)
+    return pose(x, rest + index * CARD_T * DECK_THICK * s, edge + 0.02 + s / 2 - layer * 0.02, { faceDown: true, yaw: Math.PI / 2 + jitter(index, 7) * 0.02, scale: s })
   }
   /** Mitte und Durchmesser der Espressotasse: im Hochformat hinten links beim Gegner, im Querformat vorn links */
   get espresso() { const w = this.wide; return new THREE.Vector3(lerp(-1.95, -5.35, w), 0, lerp(-1.42, 1.55, w)) }

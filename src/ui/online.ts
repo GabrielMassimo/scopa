@@ -1,6 +1,6 @@
 // Blätter für das Spiel zu zweit: einladen, Code eingeben, warten, Einladung annehmen
 import type { Rules } from '../game/types.ts'
-import { cleanName, CODE_LENGTH, type Figure, FIGURES, NAME_LENGTH, type Person, readCode } from '../net/protocol.ts'
+import { cleanName, CODE_LENGTH, type Figure, FIGURE_NAMES, FIGURES, NAME_LENGTH, type Person, readCode } from '../net/protocol.ts'
 import { h, uid } from './dom.ts'
 import { stamp, thing } from './print/things.ts'
 import { choice, houseRules } from './settings.ts'
@@ -15,7 +15,6 @@ export interface Waiting {
   connected(up: boolean): void
   close(): void
 }
-const FIGURE_NAMES: Record<Figure, string> = { nino: 'Nino', rosalia: 'Rosalia', turi: 'Turi' }
 /** „482 913" liest sich leichter vor als eine lange Zahl */
 export const spaced = (code: string) => `${code.slice(0, 3)}\u00a0${code.slice(3)}`
 
@@ -29,19 +28,22 @@ function aboveKeyboard(sheet: Sheet) {
 /** Mit Maus und Tastatur darf man gleich lostippen. Am Handy spränge sonst die Bildschirmtastatur auf */
 const focusField = (input: HTMLInputElement) => { if (matchMedia('(hover: hover) and (pointer: fine)').matches) input.focus({ preventScroll: true }) }
 /** Eingabe schickt ab, wenn alles da ist */
-const onEnter = (input: HTMLInputElement, main: HTMLButtonElement) => input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!main.disabled) main.click() } })
+const onEnter = (input: HTMLInputElement, main: HTMLButtonElement) => input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat && !main.disabled) main.click() } })
 
-/** Zwei Zeilen: wie man heißt und als wer man beim anderen sitzt. Ohne Namen bleiben die Knöpfe `need` blass */
-function myself(me: Person, seat: (f: Figure) => void, need: HTMLButtonElement[]) {
+/** Zwei Zeilen: wie man heißt und als wer man beim anderen sitzt. Wer keinen Namen angibt, heißt wie seine Figur, sie steht blass im Feld. `main`: Knopf für die Eingabetaste */
+function myself(me: Person, seat: (f: Figure) => void, main: HTMLButtonElement) {
   let figure = me.figure
-  const id = uid('name'), input = h('input', { id, class: 'feld', type: 'text', maxlength: NAME_LENGTH, autocomplete: 'given-name', autocapitalize: 'words', spellcheck: 'false', enterkeyhint: 'done', placeholder: 'Wie heißt du?' })
+  const id = uid('name'), input = h('input', { id, class: 'feld', type: 'text', maxlength: NAME_LENGTH, autocomplete: 'given-name', autocapitalize: 'words', spellcheck: 'false', enterkeyhint: 'done' })
   input.value = me.name
-  const check = () => { for (const b of need) b.disabled = !cleanName(input.value) }
-  input.addEventListener('input', check); check()
+  // Nur Smileys oder „Du" gehen nicht als Name
+  const note = h('small', { role: 'status' }), hint = () => { note.textContent = input.value.trim() && !cleanName(input.value) ? `geht nicht, du heißt ${FIGURE_NAMES[figure]}` : 'wenn du magst' }
+  input.addEventListener('input', hint)
+  // Am Tisch sitzt gleich, wer eingekreist ist
+  const show = () => { input.placeholder = FIGURE_NAMES[figure]; hint(); seat(figure) }
   // Am Handy heißt die Taste „Fertig" und schließt nur die Tastatur: Darunter steht noch die Figur zur Wahl
-  if (matchMedia('(pointer: coarse)').matches) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur() } }); else onEnter(input, need[0]!)
-  const row = choice('Du sitzt da als', FIGURES.map((f): [Figure, string] => [f, FIGURE_NAMES[f]]), figure, (f) => { figure = f; seat(f) }); row.classList.add('hoch')
-  return { input, rows: [h('div', { class: 'wahl-zeile' }, h('label', { for: id }, h('b', null, 'Dein Name')), input), row], read: (): Person => ({ name: cleanName(input.value) || 'Gast', figure }) }
+  if (matchMedia('(pointer: coarse)').matches) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur() } }); else onEnter(input, main)
+  const row = choice('Du sitzt da als', FIGURES.map((f): [Figure, string] => [f, FIGURE_NAMES[f]]), figure, (f) => { figure = f; show() }); row.classList.add('hoch'); show()
+  return { input, rows: [h('div', { class: 'wahl-zeile' }, h('label', { for: id }, h('b', null, 'Dein Name'), note), input), row], read: (): Person => ({ name: cleanName(input.value), figure }) }
 }
 
 /** Der Umschlag aus dem Menü. `saved`: Hier steht noch ein eigener Tisch */
@@ -51,7 +53,7 @@ export function openTogether(host: HTMLElement, o: { me: Person; saved: { them: 
     const go = (act: TogetherChoice['act']) => () => { choice = { act, me: who.read() }; s.close() }
     const back = o.saved ? button('Zurück an den Tisch', go('zurueck')) : null, ask = button('Einladen', go('einladen')), code = button('Code eingeben', go('code'))
     if (back) ask.querySelector('span')!.textContent = 'Neu einladen'
-    const who = myself(o.me, o.seat, back ? [back, ask, code] : [ask, code])
+    const who = myself(o.me, o.seat, back ?? ask)
     const s = openSheet(host, {
       title: 'Zu zweit', cls: 'klein zuzweit', closable: true, onClose: () => ok(choice),
       sub: o.saved ? undefined : 'Mit jemandem, der gerade woanders sitzt.',
@@ -109,7 +111,7 @@ export function openWaiting(host: HTMLElement, o: { code: string; link: string }
 export function openInvited(host: HTMLElement, o: { from: string; rules: Rules; me: Person; saved: { them: string | null } | null; seat: (f: Figure) => void }): Promise<Person | null> {
   return new Promise((ok) => {
     let me: Person | null = null
-    const main = button('Mitspielen', () => { me = who.read(); s.close() }), who = myself(o.me, o.seat, [main])
+    const main = button('Mitspielen', () => { me = who.read(); s.close() }), who = myself(o.me, o.seat, main)
     const on = houseRules().filter((r) => r.key !== 'primiera' && (o.rules as unknown as Record<string, boolean>)[r.key]).map((r) => r.title)
     const s = openSheet(host, {
       title: `${o.from} lädt ein`, cls: 'klein zuzweit', closable: true, onClose: () => ok(me),

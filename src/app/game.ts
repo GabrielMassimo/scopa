@@ -65,10 +65,10 @@ export class Game {
   private async seat(id: GuestId) {
     const { guest, mood } = this.fx.world, n = ++this.swapping
     if (guest.id === id) { mood(1, 0.42); return }
-    const ready = guest.load(id, true)
     if (!guest.id) { await guest.load(id); if (n === this.swapping) guest.seat(id); return }
-    mood(0.03, 0.14); await Promise.all([this.fx.clock.wait(0.2), ready])
-    if (n !== this.swapping) return
+    // Erst laden, dann dimmen: Bei langsamem Netz säße man sonst im Dunkeln
+    await guest.load(id); if (n !== this.swapping) return
+    mood(0.03, 0.14); await this.fx.clock.wait(0.2); if (n !== this.swapping) return
     guest.seat(id); mood(1, 0.42)
   }
   /** Der Gegner sagt etwas. Die Sprechblase zeigt auf seinen Mund */
@@ -179,6 +179,8 @@ export class Game {
   /** Eine Partie bis zum Ziel. `weg`: Du bist mittendrin gegangen */
   private async match(p: Partner): Promise<'neu' | 'menue' | 'weg'> {
     const { fx, ui } = this, names: [string, string] = ['Du', p.name]
+    // Wer zwischendurch weg war, kann mit anderem Namen oder als andere Figur zurückkommen
+    const who = () => { if (names[1] !== p.name) { names[1] = p.name; ui.names(...names) } if (this.fx.world.guest.id !== p.figure) void this.seat(p.figure) }
     this.left = false
     try {
       const start = await this.patient(p, p.start())
@@ -194,6 +196,7 @@ export class Game {
       for (;;) {
         while (!m.hand.over) {
           const s = m.hand
+          who()
           ui.turn(s.turn, s.table.length ? `Auf dem Tisch: ${s.table.map(cardName).join(', ')}.` : 'Der Tisch ist leer.', s.table.length)
           const r = s.turn === 0 ? await this.leave(p.move(s, await this.wait(p, s))) : await this.think(p, s)
           // Nach einer langen Unterbrechung gilt der Stand vom Tisch
@@ -233,6 +236,7 @@ export class Game {
         // Der Computer gibt schon, während du noch liest. Ein Mensch wartet, bis du so weit bist
         const early = p.human ? null : p.next(m)
         await this.leave(ui.handResult({ score, total: m.score, target: m.rules.target, names }))
+        who()
         const n = await this.patient(p, early ?? p.next(m))
         m = n.match
         // Kurz weg gewesen, und drüben ist schon gespielt: Dann gibt es nichts zu geben, die Karten liegen da

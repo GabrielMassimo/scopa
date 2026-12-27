@@ -96,7 +96,7 @@ export async function takeSettebello(fx: Fx, take: Take): Promise<void> {
     await clock.wait(wait, REAL); await c.fly(take.toPile[i]!, { dur: 0.41 - wait, arc: 0.9, ease: inOutCubic, bend: -0.4, real: true })
   }))
   undress(); bright(); audio.play('cardLand', { gain: 0.9, rate: 0.9 }); world.jolt(pile, 0.2)
-  await after; seven.calm(); coins.hide(); title.hide(); post.glow(0.55)
+  await after; seven.calm(); seven.mesh.rotation.set(0, 0, 0); seven.mesh.scale.setScalar(1); coins.hide(); title.hide(); post.glow(0.55)
   await Promise.all([back, ...loose]); clock.scale = 1
 }
 /** Platz der schlagenden Karte, solange die Sieben schwebt: wo diese lag */

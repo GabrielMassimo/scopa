@@ -10,6 +10,8 @@ export const NAME_LENGTH = 12
 /** Als wer man beim anderen am Tisch sitzt */
 export type Figure = 'nino' | 'rosalia' | 'turi'
 export const FIGURES: readonly Figure[] = ['nino', 'rosalia', 'turi']
+/** Wer keinen Namen angibt, heißt wie seine Figur */
+export const FIGURE_NAMES: Record<Figure, string> = { nino: 'Nino', rosalia: 'Rosalia', turi: 'Turi' }
 export interface Person { name: string; figure: Figure }
 
 /** Stand einer Partie, wie ihn einer der beiden sehen darf. 0 ist immer der Empfänger. Fremde Handkarten und der Stapel sind nur Zahlen. */
@@ -73,6 +75,6 @@ export function cleanName(v: unknown): string {
 }
 export function cleanPerson(v: unknown): Person | null {
   if (!v || typeof v !== 'object') return null
-  const p = v as Partial<Person>
-  return { name: cleanName(p.name) || 'Gast', figure: FIGURES.includes(p.figure as Figure) ? (p.figure as Figure) : 'nino' }
+  const p = v as Partial<Person>, figure = FIGURES.includes(p.figure as Figure) ? (p.figure as Figure) : 'nino'
+  return { name: cleanName(p.name) || FIGURE_NAMES[figure], figure }
 }

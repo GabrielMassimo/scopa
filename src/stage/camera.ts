@@ -5,6 +5,8 @@ import { damp, lerp, reducedMotion, smooth } from '../core/util.ts'
 
 export interface Shot { pos: THREE.Vector3; look: THREE.Vector3; fov: number; roll: number }
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+/** Radius der Steinplatte. Man sieht nur die hintere Kante, flach gebogen wie im Bild */
+export const STONE_R = 30
 
 /** Bildaufteilung im Spiel: oben sitzt der Gegner im Café, darunter liegt der Tisch steil im Blick. */
 export function framing(aspect: number) {

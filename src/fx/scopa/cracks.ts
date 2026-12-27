@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { makeRandom } from '../../core/util.ts'
 import { KEEP } from '../../stage/salon/pictures.ts'
-import { STONE_R } from '../../stage/table/marble.ts'
+import { STONE_R } from '../../stage/camera.ts'
 import { INK, LAVA, OCHRE, TAU } from './paint.ts'
 
 /** Lage (z) der fernen Tischkante. Dahinter ist kein Marmor, der reißen könnte */

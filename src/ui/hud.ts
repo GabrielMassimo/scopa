@@ -33,7 +33,7 @@ export class Hud {
   private live = h('div', { class: 'nurvorlesen', 'aria-live': 'polite' })
   private speech = new Speech()
   private names: [string, string] = ['Du', '']
-  private state = { score: [0, 0] as [number, number], cards: [0, 0] as [number, number], scope: [0, 0] as [number, number], target: 11 }
+  private state = { score: [0, 0] as [number, number], cards: [0, 0] as [number, number], scope: [0, 0] as [number, number], deck: 0, target: 11 }
   private now: Player | null = null
   /** Karten auf dem Tisch, in der Hand, und welche davon angehoben ist: davon hängt ab, wo Platz ist */
   private lying = 0
@@ -89,14 +89,14 @@ export class Hud {
     this.target.textContent = `bis ${target}`
     this.label()
   }
-  piles(cards: [number, number], scope: [number, number]) {
-    this.state = { ...this.state, cards: [...cards], scope: [...scope] }
+  piles(cards: [number, number], scope: [number, number], deck: number) {
+    this.state = { ...this.state, cards: [...cards], scope: [...scope], deck }
     this.sides.forEach((s, i) => { swapText(s.cards, String(cards[i])); swapText(s.scope, String(scope[i])) })
     this.label()
   }
   private label() {
     const s = this.state
-    this.pad.setAttribute('aria-label', `Gespielt wird bis ${s.target}. ${this.names.map((n, i) => `${n}: ${s.score[i]} ${s.score[i] === 1 ? 'Punkt' : 'Punkte'}, in dieser Runde ${s.cards[i]} Karten und ${s.scope[i]} ${s.scope[i] === 1 ? 'Scopa' : 'Scope'}`).join('. ')}.${this.now === null ? '' : this.now ? ` ${this.names[1]} ist dran.` : ' Du bist dran.'}`)
+    this.pad.setAttribute('aria-label', `Gespielt wird bis ${s.target}. ${this.names.map((n, i) => `${n}: ${s.score[i]} ${s.score[i] === 1 ? 'Punkt' : 'Punkte'}, in dieser Runde ${s.cards[i]} Karten und ${s.scope[i]} ${s.scope[i] === 1 ? 'Scopa' : 'Scope'}`).join('. ')}. ${s.deck ? `Im Stapel liegen noch ${s.deck} Karten.` : 'Der Stapel ist leer.'}${this.now === null ? '' : this.now ? ` ${this.names[1]} ist dran.` : ' Du bist dran.'}`)
   }
   /** `table`: was auf dem Tisch liegt, zum Vorlesen. `lying`: wie viele Karten das sind */
   turn(p: Player | null, table = '', lying = 0) {
@@ -176,7 +176,7 @@ export class Hud {
       const k = clamp((0.6 * p.edge) / 315 + (0.4 * p.w) / 402, 0.9, 1.6)
       put(pad, { '--k': k.toFixed(3), left: 5 + s.l, top: p.edge - PAD.h * k - 2, '--dreh': '-2deg', '--kipp': '0deg' })
       this.fitNames(k)
-      put(menu, { '--k': clamp(k, 1, 1.4).toFixed(3), left: 'auto', right: s.r - 5, ...(this.el.hasAttribute('data-zaehlt') ? { top: s.t + 8, bottom: 'auto' } : { top: 'auto', bottom: p.h - p.edge + 5 }), '--dreh': '1.5deg', '--kipp': '0deg' })
+      put(menu, { '--k': clamp(k, 1, 1.4).toFixed(3), left: 'auto', right: s.r - 5, ...(this.el.hasAttribute('data-zaehlt') ? { top: s.t + 8, bottom: 'auto' } : { top: 'auto', bottom: p.h - Math.min(p.edge - 5, p.deck.t - 4) }), '--dreh': '1.5deg', '--kipp': '0deg' })
       return
     }
     // Querformat: Der Block liegt zwischen Espresso und Hand, alles neigt sich zur Bildmitte wie die Karten
@@ -226,15 +226,18 @@ export class Hud {
       el.replaceChildren(kind === 'gemalt' ? words : thing(h('span', { class: 'papier-streifen' }, words), { seed: 71, line: 1.3, edge: ['cut', 'torn', 'cut', 'torn'] }))
     }
     const strip = () => {
-      show('streifen'); narrow(el.querySelector<HTMLElement>('.schrift')!, p.w - 60)
-      put(el, { left: high ? (p.w - el.offsetWidth) / 2 : p.hand.r + 18, top: 'auto', bottom: foot })
+      // Quer liegt er rechts neben der Hand, ist dort wenig Platz, in zwei Zeilen
+      const edge = p.w - s.r - 8
+      show('streifen'); narrow(el.querySelector<HTMLElement>('.schrift')!, high ? p.w - 60 : Math.max(130, edge - p.hand.r - 48))
+      put(el, { left: high ? (p.w - el.offsetWidth) / 2 : Math.min(p.hand.r + 18, edge - el.offsetWidth), top: 'auto', bottom: foot })
     }
     /** Malt den Hinweis so groß wie möglich in eine freie Fläche, `false`: zu eng */
     const paint = (a: { l: number; t: number; r: number; b: number }, max: number, centre: boolean) => {
       show('gemalt'); const words = el.firstElementChild as HTMLElement
-      for (let size = max; size >= 19; size -= 1) {
+      // Neben der Hand lieber etwas kleiner als in vielen kurzen Zeilen
+      for (const lines of centre ? [9] : [3, 9]) for (let size = max; size >= (lines === 3 ? 23 : 19); size -= 1) {
         el.style.fontSize = `${size}px`; narrow(words, a.r - a.l)
-        if (words.scrollWidth > a.r - a.l + 1 || words.offsetHeight > a.b - a.t) continue
+        if (words.scrollWidth > a.r - a.l + 1 || words.offsetHeight > Math.min(a.b - a.t, size * 1.3 * lines)) continue
         put(el, { left: centre ? (a.l + a.r - words.offsetWidth) / 2 : a.l, top: (a.t + a.b - words.offsetHeight) / 2, bottom: 'auto' }); return true
       }
       el.style.removeProperty('font-size'); return false

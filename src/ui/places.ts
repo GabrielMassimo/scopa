@@ -22,7 +22,7 @@ export interface Places {
   raised: Area | null
   /** Dein Stapel, samt quer liegender Scopa-Karten */
   pile: Area
-  /** Rest des Stapels beim Gegner */
+  /** Rest des Stapels beim Gegner, so hoch wie nach dem ersten Geben */
   deck: Area
   cup: Area
 }
@@ -40,7 +40,7 @@ export function places(w: number, h: number, lying: number, held: number, picked
   const cup = layout.espresso, half = layout.espressoSize / 2
   return {
     w, h, wide: f.wide, edge: h * f.horizon, unit: (h * f.horizon) / lerp(630, 545, f.wide), below: table.b, right: table.r, hand: lay, raised,
-    pile: join([layout.pile(0, 0), layout.pile(0, 1, true)].map(card)), deck: card(layout.deck(0)),
+    pile: join([layout.pile(0, 0), layout.pile(0, 1, true)].map(card)), deck: join([layout.deck(0), layout.deck(29)].map(card)),
     cup: join([[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x, z]) => spot(cup.clone().add(new THREE.Vector3(x! * half, 0, z! * half))))),
   }
 }
