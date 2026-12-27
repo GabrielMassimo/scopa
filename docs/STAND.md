@@ -1,6 +1,6 @@
 # Stand der Arbeit (27.12., abends, Fassung 2 mit Spiel zu zweit)
 
-Spielbar: Menü, ganze Partien gegen drei Gegner, zu zweit über Link oder Code (sobald der Server steht), alle Animationen, Auszählung, Klang, App-Fassung (PWA).
+Spielbar: Menü, ganze Partien gegen drei Gegner, zu zweit über Link oder Code, alle Animationen, Auszählung, Klang, App-Fassung (PWA).
 Starten zum Weiterbauen: `npx vite --port 5183`, dann http://localhost:5183. Was wohin gehört und warum es so aussieht: `docs/BAUPLAN.md`.
 
 ## Online
@@ -14,7 +14,7 @@ Git-Autor ist die anonyme noreply-Adresse von GitHub, nur in diesem Projekt eing
 - Du stehst überall links, der Gegner rechts (Kellnerblock, Il conto, Auszählung)
 
 ## Zu zweit
-- Eins gegen eins über einen Server bei Cloudflare (`server/`). Einrichten und Aufbau: `docs/ONLINE.md`. Ohne Adresse in `.env.production` zeigt das Menü den Umschlag nicht an
+- Eins gegen eins über einen Server bei Cloudflare (`server/`, https://scopa-tisch.carte-siciliane.workers.dev). Er baut sich nach einem Push selbst neu. Einrichten und Aufbau: `docs/ONLINE.md`. Ohne Adresse in `.env.production` zeigt das Menü den Umschlag nicht an
 - Der Spielablauf (`src/app/game.ts`) kennt nur einen „Partner": `Computer` (`src/app/partner.ts`) oder `Remote` (`src/net/remote.ts`)
 - Es gelten die Hausregeln von dem, der einlädt. Partien zu zweit haben eine eigene Bilanz
 - Vorschaubild für verschickte Links: `public/vorschau.jpg`, neu mit `node scripts/make-preview.mjs`
@@ -33,7 +33,7 @@ Einzige Ausnahme ist eine alte Tischregel: Liegen zu Beginn drei oder vier Köni
 ## Offen
 1. Auf echtem iPhone prüfen: Bildrate, Ton, Installation
 2. Klang mit echten Ohren anhören (`lab/klang.html`)
-3. Server bei Cloudflare einrichten, dann auf zwei echten Handys: Link in WhatsApp antippen (Text und Vorschaubild), zwischendurch die App wechseln
+3. Zu zweit auf zwei echten Handys prüfen: Link in WhatsApp antippen (Text und Vorschaubild), zwischendurch die App wechseln
 
 ## Zu entscheiden
 - Voreinstellung der Hausregeln: Primiera oder Re bello, Asso piglia tutto, Ziel 11 oder 21

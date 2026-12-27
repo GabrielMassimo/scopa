@@ -2,30 +2,31 @@
 
 Damit zwei Leute an verschiedenen Orten spielen können, braucht es jemanden in der Mitte, der die Karten gibt und nichts verrät. Das macht ein kleines Programm bei **Cloudflare**, es liegt im Ordner `server`. Kostenlos, ohne Kreditkarte, und es schläft nicht ein, wenn eine Woche niemand spielt.
 
-## Einrichten (einmal, etwa zehn Minuten)
+Der Server steht: https://scopa-tisch.carte-siciliane.workers.dev. Cloudflare baut ihn von selbst neu, sobald sich auf GitHub etwas an ihm ändert.
+
+## Einrichten (schon erledigt, nur falls es noch einmal nötig ist)
 
 Vorher muss der Ordner `server` auf GitHub liegen, also hochgeladen sein.
 
 1. **Konto anlegen:** https://dash.cloudflare.com/sign-up, danach die Bestätigungsmail anklicken. Fragt Cloudflare nach einer Kreditkarte, bist du falsch abgebogen: Für den kostenlosen Tarif braucht es keine.
-2. **Workers & Pages** im Menü links öffnen. Rechts steht „Your subdomain". Mit **Change** einen neutralen Namen wählen. Er steht später in der Adresse des Servers und ist für andere sichtbar.
-3. **Create application**, dann **GitHub**. GitHub fragt, ob Cloudflare zugreifen darf: **Only select repositories** wählen und nur `scopa` freigeben.
+2. **Workers & Pages** im Menü links öffnen. Unten bei „Account details" steht „Subdomain". Über den Stift einen neutralen Namen wählen. Er steht später in der Adresse des Servers und ist für andere sichtbar.
+3. **Create application**, dann **From Git repository** und **Connect GitHub**. GitHub fragt, ob Cloudflare zugreifen darf: **Only select repositories** wählen und nur `scopa` freigeben.
 4. `scopa` auswählen und so ausfüllen:
 
    | Feld | Eintragen |
    |---|---|
-   | Name des Projekts | `scopa-tisch` (genau so, sonst bricht der Bau ab) |
-   | Branch | `main` |
-   | Build command | leer lassen |
+   | Project name | `scopa-tisch` (genau so, sonst bricht der Bau ab) |
+   | Build command | leer lassen, das vorgeschlagene `npm run build` löschen |
    | Deploy command | `npx wrangler deploy` |
-   | Root directory (eventuell unter „Advanced") | `server` |
+   | Enable Preview builds | aus |
+   | Path (unter „Advanced settings") | `server` |
+   | API token | „Create new token" stehen lassen. Mit diesem Schlüssel lädt Cloudflare den Server selbst hoch |
 
-5. **Save and Deploy** (heißt manchmal nur **Deploy**). Nach ein bis zwei Minuten steht oben die Adresse, etwa `https://scopa-tisch.NAME.workers.dev`. Öffnest du sie, steht dort: „Hier stehen die Tische für Scopa zu zweit. Alles läuft."
+5. **Deploy**. Nach ein bis zwei Minuten steht unten im Protokoll die Adresse, etwa `https://scopa-tisch.NAME.workers.dev`. Öffnest du sie, steht dort: „Hier stehen die Tische für Scopa zu zweit. Alles läuft."
 6. **Adresse eintragen:** in `.env.production` hinter `VITE_SERVER=`, dann hochladen. Danach liegt im Menü des Spiels der Umschlag „Zu zweit".
 7. **Ausprobieren:** auf zwei Geräten. Auf einem Rechner geht es mit einem normalen und einem privaten Fenster. Zwei normale Fenster zählen als dieselbe Person, das zweite übernimmt dann den Platz des ersten.
 
-Empfehlenswert, aber nicht nötig, unter **Settings → Build** des Projekts:
-- **Build watch paths:** `server/*`, `src/game/*`, `src/net/*`. Dann baut Cloudflare nur neu, wenn sich am Server etwas ändert.
-- **Enable Preview Builds** ausschalten.
+Empfehlenswert, aber nicht nötig, unter **Settings → Builds** des Projekts: **Build watch paths** auf `server/*`, `src/game/*`, `src/net/*` stellen. Dann baut Cloudflare nur neu, wenn sich am Server etwas ändert.
 
 ## Was es kostet
 
