@@ -2,12 +2,13 @@ import * as THREE from 'three'
 import { inBack, outBack } from '../../core/ease.ts'
 import { clamp, lerp } from '../../core/util.ts'
 import { KEEP } from '../../stage/salon/pictures.ts'
+import type { Look } from './look.ts'
 import type { View } from './view.ts'
 
 const W = 1400, H = 560, FONT = "'Rakkas', 'Rockwell', Georgia, serif", WORD = 'Settebello!'
 
-/** Schriftzug wie vom Schildermaler: cremefarbene Buchstaben im Bogen, roter Klotzschatten, Tuschekontur. */
-function paint(c: HTMLCanvasElement) {
+/** Schriftzug wie vom Schildermaler: cremefarbene Buchstaben im Bogen, farbiger Klotzschatten, Tuschekontur. */
+function paint(c: HTMLCanvasElement, look: Look['title']) {
   const g = c.getContext('2d')!, size = 330
   g.clearRect(0, 0, W, H); g.font = `400 ${size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'
   const wide = [...WORD].map((ch) => g.measureText(ch).width * 0.985), total = wide.reduce((a, b) => a + b, 0), k = Math.min(1, (W - 150) / total)
@@ -20,11 +21,11 @@ function paint(c: HTMLCanvasElement) {
     })
   }
   const DEEP = 30
-  g.strokeStyle = '#1c0b05'; g.fillStyle = '#1c0b05'; g.lineWidth = 26
+  g.strokeStyle = g.fillStyle = look.line; g.lineWidth = 26
   for (let d = 0; d <= DEEP; d += 3) { g.save(); g.translate(d, d * 0.85); each((ch) => g.strokeText(ch, 0, 0)); g.restore() }
-  g.fillStyle = '#c5200e'
+  g.fillStyle = look.block
   for (let d = DEEP; d >= 0; d -= 2) { g.save(); g.translate(d, d * 0.85); each((ch) => g.fillText(ch, 0, 0)); g.restore() }
-  g.fillStyle = '#fbeccb'; each((ch) => g.fillText(ch, 0, 0))
+  g.fillStyle = look.face; each((ch) => g.fillText(ch, 0, 0))
 }
 
 export class Title {
@@ -36,11 +37,11 @@ export class Title {
   private home = new THREE.Vector3()
   private turn = new THREE.Quaternion()
   private out = new THREE.Vector3()
-  constructor() {
-    const c = document.createElement('canvas'); c.width = W; c.height = H; paint(c)
+  constructor(look: Look['title']) {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; paint(c, look)
     const t = this.texture = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4
     // Die Schrift kommt manchmal erst nach dem Bauen an
-    this.ready = document.fonts.load(`400 100px ${FONT}`, WORD).then(() => { paint(c); t.needsUpdate = true }, () => {})
+    this.ready = document.fonts.load(`400 100px ${FONT}`, WORD).then(() => { paint(c, look); t.needsUpdate = true }, () => {})
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, H / W), new THREE.ShaderMaterial({
       uniforms: { tWord: { value: t } }, transparent: true, depthTest: false, depthWrite: false,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

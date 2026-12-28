@@ -6,7 +6,7 @@ import { MOUTHS, accordion, drum, jingles, mandolin, marranzano, skin, slap } fr
 
 // ---------- Klangproben ----------
 /** Vorhandene Tonhöhen je Instrument: Mandoline, Gitarrenbass, Akkordeon. Dazwischen wird leicht umgestimmt */
-const KEYS = { m: Array.from({ length: 21 }, (_, i) => 50 + i * 2), b: [38, 41, 44, 47], a: [55, 59, 63, 67, 71, 75, 79] } as const
+export const KEYS = { m: Array.from({ length: 21 }, (_, i) => 50 + i * 2), b: [38, 41, 44, 47], a: [55, 59, 63, 67, 71, 75, 79] } as const
 /** Alles, was die Musik braucht, in der Reihenfolge der Wichtigkeit */
 export const SAMPLES: readonly string[] = [...KEYS.m.map((m) => `~m${m}`), ...KEYS.b.map((m) => `~b${m}`), ...KEYS.a.map((m) => `~a${m}`), ...MOUTHS.map((_, i) => `~z${i}`), '~sea', '~dr', '~tk0', '~tk1', '~tt0', '~tt1', '~tj0', '~tj1', '~tj2']
 
@@ -26,8 +26,10 @@ export function renderSample(key: string): F[] {
 
 // ---------- Komposition ----------
 type Note = readonly [midi: number, eighths: number]
+/** Die zweite Reihe braucht nur der Hafen */
 type Chord = 'Dm' | 'Gm' | 'A' | 'F' | 'B' | 'C' | 'Es'
-interface Bar { tune: readonly Note[]; chords: readonly [Chord, Chord] }
+  | 'Cm' | 'D' | 'G' | 'Am' | 'As'
+export interface Bar { tune: readonly Note[]; chords: readonly [Chord, Chord] }
 /** Erster Teil: dreht sich um d, mit der neapolitanischen Wendung über es */
 const PART_A: readonly Bar[] = [
   { tune: [[69, 1], [74, 1], [73, 1], [74, 1], [77, 1], [76, 1]], chords: ['Dm', 'Dm'] },
@@ -72,16 +74,22 @@ const SICILIANA_B: readonly Bar[] = [
   { tune: [[67, 1.5], [65, 0.5], [63, 1], [61, 2], [64, 1]], chords: ['Es', 'A'] },
   { tune: [[62, 4], [0, 2]], chords: ['Dm', 'Dm'] },
 ]
-const VOICING: Record<Chord, readonly number[]> = { Dm: [57, 62, 65], Gm: [58, 62, 67], A: [57, 61, 64], F: [57, 60, 65], B: [58, 62, 65], C: [55, 60, 64], Es: [58, 63, 67] }
-const ROOTS: Record<Chord, readonly [number, number]> = { Dm: [38, 45], Gm: [43, 38], A: [45, 40], F: [41, 48], B: [46, 41], C: [48, 43], Es: [39, 46] }
+export const VOICING: Record<Chord, readonly number[]> = {
+  Dm: [57, 62, 65], Gm: [58, 62, 67], A: [57, 61, 64], F: [57, 60, 65], B: [58, 62, 65], C: [55, 60, 64], Es: [58, 63, 67],
+  Cm: [55, 60, 63], D: [57, 62, 66], G: [59, 62, 67], Am: [57, 60, 64], As: [56, 60, 63],
+}
+export const ROOTS: Record<Chord, readonly [number, number]> = {
+  Dm: [38, 45], Gm: [43, 38], A: [45, 40], F: [41, 48], B: [46, 41], C: [48, 43], Es: [39, 46],
+  Cm: [48, 43], D: [38, 45], G: [43, 38], Am: [45, 40], As: [44, 39],
+}
 /** Zweite Stimme: nächster Akkordton mindestens eine kleine Terz tiefer */
 const under = (m: number, c: Chord) => { for (let d = 3; d < 10; d++) if (VOICING[c].some((v) => (v - m + d) % 12 === 0)) return m - d; return m - 12 }
 
-interface PutOptions { midi?: number; pan?: number; hold?: number }
+export interface PutOptions { midi?: number; pan?: number; hold?: number; rate?: number }
 /** Setzt einen Klang: Zeit in Achteln ab Taktanfang, Probe, Lautstärke */
-type Put = (at: number, key: string, gain: number, o?: PutOptions) => void
-interface Memory { pass: number; part: number; bar: number; length: number }
-interface Score {
+export type Put = (at: number, key: string, gain: number, o?: PutOptions) => void
+export interface Memory { pass: number; part: number; bar: number; length: number }
+export interface Score {
   /** Sekunden je Achtel */
   eighth: number
   /** Tiefpass über der ganzen Stimmung: weiter weg = dunkler */
@@ -93,7 +101,7 @@ interface Score {
 }
 
 /** Mandolinenton. Lange Töne als Tremolo, wenn `trem` (Schläge je Achtel) gesetzt ist */
-function sing(put: Put, r: Rand, at: number, midi: number, dur: number, gain: number, pan = 0, trem = 0) {
+export function sing(put: Put, r: Rand, at: number, midi: number, dur: number, gain: number, pan = 0, trem = 0) {
   if (!midi) return
   if (!trem || dur < 2.5) { put(at, 'm', gain * between(r, 0.88, 1), { midi, pan, hold: dur + 0.6 }); return }
   const n = Math.round(dur * trem)
@@ -102,7 +110,7 @@ function sing(put: Put, r: Rand, at: number, midi: number, dur: number, gain: nu
     put(at + (i / trem) * between(r, 0.992, 1.008), 'm', gain * v * between(r, 0.84, 1), { midi, pan, hold: 1.6 / trem })
   }
 }
-function melody(put: Put, r: Rand, bar: Bar, gain: number, o: { pan?: number; shift?: number; trem?: number; second?: number; reed?: boolean } = {}) {
+export function melody(put: Put, r: Rand, bar: Bar, gain: number, o: { pan?: number; shift?: number; trem?: number; second?: number; reed?: boolean } = {}) {
   let at = 0
   for (const [m, d] of bar.tune) {
     const acc = at === 0 ? 1.08 : at === 3 ? 1 : 0.86
@@ -120,13 +128,13 @@ function arpeggio(put: Put, r: Rand, bar: Bar, gain: number, skip = 0) {
   }
 }
 /** Leiser Akkordeonakkord unter einem ganzen oder halben Takt */
-function pad(put: Put, r: Rand, bar: Bar, gain: number) {
+export function pad(put: Put, r: Rand, bar: Bar, gain: number) {
   const same = bar.chords[0] === bar.chords[1]
   for (const h of same ? [0] : [0, 1]) VOICING[bar.chords[h as 0 | 1]].forEach((m, i) => put(h * 3 + between(r, 0, 0.06), 'a', gain * (i ? 0.8 : 1), { midi: m, pan: i === 1 ? 0.2 : 0.35, hold: same ? 5.7 : 2.8 }))
 }
 function sea(put: Put, r: Rand, n: number, every: number, gain: number) { if (n % every === 0 && r() < 0.85) put(between(r, 0, 4), 'sea', gain * between(r, 0.7, 1), { pan: r() < 0.5 ? -0.35 : 0.35 }) }
 
-const SCORES: Record<Exclude<Mood, 'aus'>, Score> = {
+export const SCORES: Record<Exclude<Mood, 'aus'>, Score> = {
   // Ruhig: Mandoline singt, der Marranzano atmet dazwischen
   menue: {
     eighth: 0.3, tone: 5200, level: 1.35, fadeIn: 0.5,
@@ -240,86 +248,4 @@ const SCORES: Record<Exclude<Mood, 'aus'>, Score> = {
       if (s === 5) melody(put, r, bar, 0.26, { shift: 12, pan: 0.2 })
     },
   },
-}
-
-// ---------- Spielen ----------
-const PANS = [-0.35, -0.1, 0, 0.2, 0.35]
-interface Group { mood: Mood; out: GainNode; nodes: AudioNode[]; pans: GainNode[]; next: number; n: number; mem: Memory; live: Set<AudioBufferSourceNode> }
-
-/** Spielt die Stimmungen. Arbeitet mit jeder Audio-Uhr, auch ohne Ton (OfflineAudioContext) */
-export class Band {
-  mood: Mood = 'aus'
-  private group: Group | null = null
-  private ctx: BaseAudioContext
-  private out: AudioNode
-  private get: (key: string) => AudioBuffer | undefined
-  private r: Rand
-  constructor(ctx: BaseAudioContext, out: AudioNode, get: (key: string) => AudioBuffer | undefined, r: Rand) { this.ctx = ctx; this.out = out; this.get = get; this.r = r }
-
-  /** Wechselt die Stimmung: alte ausblenden, neue ab `now` weich einsetzen */
-  to(mood: Mood, now: number) {
-    if (mood === this.mood) return
-    this.mood = mood
-    const old = this.group
-    this.group = null
-    if (old) {
-      const slow = mood === 'finale' || mood === 'spannung' ? 0.16 : 0.45
-      old.out.gain.cancelScheduledValues(now)
-      old.out.gain.setTargetAtTime(0, now, slow)
-      for (const s of old.live) s.stop(now + slow * 8)
-      this.release(old)
-    }
-    if (mood === 'aus') return
-    const { ctx } = this, k = SCORES[mood]
-    const out = ctx.createGain(), tone = ctx.createBiquadFilter()
-    out.gain.setValueAtTime(0, now)
-    out.gain.setTargetAtTime(k.level, now, k.fadeIn)
-    tone.type = 'lowpass'; tone.frequency.value = k.tone; tone.Q.value = 0.5
-    out.connect(tone).connect(this.out)
-    const nodes: AudioNode[] = [out, tone]
-    const pans = PANS.map((p) => { const g = ctx.createGain(), node = ctx.createStereoPanner(); node.pan.value = p; g.connect(node).connect(out); nodes.push(g, node); return g })
-    this.group = { mood, out, nodes, pans, next: now + (old ? 0.35 : 0.12), n: 0, mem: { pass: 0, part: 0, bar: 0, length: 0 }, live: new Set() }
-  }
-  /** Löst eine abgewählte Stimmung vom Pult, sobald ihr letzter Ton verklungen ist */
-  private release(g: Group) { if (g !== this.group && !g.live.size) for (const n of g.nodes) n.disconnect() }
-  /** Plant alle Takte, die vor `until` beginnen */
-  advance(now: number, until: number) {
-    const g = this.group
-    if (!g || g.mood === 'aus') return
-    const k = SCORES[g.mood]
-    // Nach einer Unterbrechung nicht alles Versäumte auf einmal nachholen
-    if (g.next < now) g.next = now + 0.06
-    while (g.next < until) {
-      const start = g.next
-      k.bar(g.n++, (at, key, gain, o) => this.note(g, start + at * k.eighth, key, gain, k.eighth, o), this.r, g.mem)
-      g.next += k.eighth * 6
-    }
-  }
-  private note(g: Group, at: number, key: string, gain: number, eighth: number, o: PutOptions = {}) {
-    let name = `~${key}`, rate = 1
-    if (o.midi !== undefined) {
-      const m = o.midi, near = (KEYS[key as keyof typeof KEYS] as readonly number[]).reduce((a, b) => (Math.abs(b - m) < Math.abs(a - m) ? b : a))
-      name += near
-      rate = 2 ** ((m - near) / 12)
-    }
-    const buffer = this.get(name)
-    if (!buffer) return
-    const { ctx, r } = this, src = ctx.createBufferSource(), amp = ctx.createGain()
-    // Hände sind keine Maschinen
-    const t = Math.max(0, at + between(r, -0.004, 0.005))
-    src.buffer = buffer
-    src.playbackRate.value = rate * between(r, 0.9988, 1.0012)
-    amp.gain.value = gain
-    src.start(t)
-    if (o.hold !== undefined) {
-      const end = t + o.hold * eighth
-      if (end < t + buffer.duration / rate) { const soft = key === 'a' ? 0.06 : 0.035; amp.gain.setValueAtTime(gain, end); amp.gain.setTargetAtTime(0, end, soft); src.stop(end + soft * 8) }
-    }
-    const pan = o.pan ?? 0
-    let slot = 0
-    PANS.forEach((p, i) => { if (Math.abs(p - pan) < Math.abs(PANS[slot]! - pan)) slot = i })
-    src.connect(amp).connect(g.pans[slot]!)
-    g.live.add(src)
-    src.onended = () => { g.live.delete(src); src.disconnect(); amp.disconnect(); this.release(g) }
-  }
 }

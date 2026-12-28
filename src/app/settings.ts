@@ -1,8 +1,11 @@
 import type { QualityLevel } from '../core/util.ts'
 import { DEFAULT_RULES, goodRules, type Level, type MatchState, type Rules } from '../game/types.ts'
+import { PLACES, type PlaceId } from '../stage/places.ts'
 import { cleanName, cleanPerson, type Person } from '../net/protocol.ts'
 
 export interface Settings {
+  /** Wo gespielt wird. Nur das eigene Bild, zu zweit sieht jeder seinen eigenen Ort */
+  place: PlaceId
   level: Level
   rules: Rules
   /** Lautstärken 0..1 */
@@ -12,7 +15,7 @@ export interface Settings {
   speed: 1 | 1.4 | 1.9
   quality: 'auto' | QualityLevel
 }
-export const DEFAULTS: Settings = { level: 'mittel', rules: DEFAULT_RULES, fx: 0.9, music: 0.5, speed: 1, quality: 'auto' }
+export const DEFAULTS: Settings = { place: 'caffe', level: 'mittel', rules: DEFAULT_RULES, fx: 0.9, music: 0.5, speed: 1, quality: 'auto' }
 /** Gegner je Schwierigkeit */
 export const OPPONENTS: Record<Level, string> = { leicht: 'Cugino Nino', mittel: 'Zia Rosalia', schwer: 'Nonno Turi' }
 
@@ -26,7 +29,7 @@ const part = (v: unknown, or: number) => (typeof v === 'number' && v >= 0 && v <
 export const loadSettings = (): Settings => {
   const raw = read<Partial<Settings>>(KEY), s: Partial<Settings> = raw && typeof raw === 'object' ? raw : {}
   return {
-    level: known(s.level, Object.keys(OPPONENTS) as Level[], DEFAULTS.level), rules: goodRules(s.rules), fx: part(s.fx, DEFAULTS.fx), music: part(s.music, DEFAULTS.music),
+    place: known(s.place, PLACES, DEFAULTS.place), level: known(s.level, Object.keys(OPPONENTS) as Level[], DEFAULTS.level), rules: goodRules(s.rules), fx: part(s.fx, DEFAULTS.fx), music: part(s.music, DEFAULTS.music),
     speed: known(s.speed, [1, 1.4, 1.9] as const, DEFAULTS.speed), quality: known(s.quality, ['auto', 'low', 'medium', 'high'] as const, DEFAULTS.quality),
   }
 }

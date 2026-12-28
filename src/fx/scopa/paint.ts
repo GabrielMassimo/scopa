@@ -4,6 +4,8 @@ import { KEEP } from '../../stage/salon/pictures.ts'
 // Farben wie aus dem Topf: flach aufgetragen, unbeleuchtet, damit sie auch im dunklen Café leuchten.
 const c = (hex: string, k = 1) => new THREE.Color(hex).multiplyScalar(k)
 export const INK = c('#2A130B'), RED = c('#C5200E'), DEEP = c('#8A130A'), CREAM = c('#FCE0B5', 1.28), OCHRE = c('#D9971F'), LAVA = c('#FF5A1E')
+/** Töpfe für den Hafen: Tinte, Nacht, tiefes und helles Wasser, Schaum und sein Schatten, dazu zwei Farbtupfer, die Planken bei Licht und im Dunkeln, altes Holz */
+export const SEA_INK = c('#0E1A2B'), NIGHT = c('#14203C'), PETROL = c('#1F5C66'), SEA = c('#35B7AE'), FOAM = c('#EAF6EC', 1.06), SHOAL = c('#9FD3CC'), CORAL = c('#E2553D'), LEMON = c('#F2C230'), PLANK = c('#83A697'), PLANK_DARK = c('#23503F'), WOOD = c('#C08A54'), BARK = c('#6E4528')
 export const TAU = Math.PI * 2
 
 /** Papierkorn: leicht wolkig, ein paar Fasern. Hängt am Gegenstand, nicht am Bildschirm */

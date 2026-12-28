@@ -38,6 +38,16 @@ function table(r: Rand, weight = 1): F {
   return unit(t.l)
 }
 
+/** Mischen. `tap` ist der Tisch, auf dem der Stapel zuletzt aufstößt */
+export function riffle(r: Rand, tap: (r: Rand, weight: number) => F): Tape {
+  const t = new Tape(1.75), snaps = [0, 1, 2, 3, 4, 5, 6, 7].map(() => snap(r, between(r, 0.85, 1.2)))
+  // Zwei Hälften ineinander blättern, zusammenschieben, zweimal aufstoßen
+  for (let i = 0; i < 34; i++) { const u = i / 34; t.add(snaps[i % 8]!, 0.02 + 0.62 * (u + 0.09 * Math.sin(u * 6.28)), between(r, 0.35, 0.7) * (0.6 + 0.5 * Math.sin(u * 3.14)), i % 2 ? 0.35 : -0.35) }
+  for (let i = 0; i < 26; i++) { const u = i / 26; t.add(snaps[(i * 3) % 8]!, 0.78 + 0.3 * u ** 0.8, between(r, 0.25, 0.45) * (1 - u * 0.4), between(r, -0.2, 0.2)) }
+  t.lay(rub(0.42, r, 900, 2600, line([0, 0], [0.2, 1], [0.42, 0])), 0.74, 0.22)
+  return t.lay(tap(r, 0.8), 1.22, 0.75).lay(tap(r, 0.8), 1.4, 0.95)
+}
+
 export const RECIPES: Record<SoundName, Recipe> = {
   // ---------- Karten ----------
   cardSlide: { level: -32, variants: 4, room: 0.06, poly: 5, jitter: CARD, make: (r) => rub(0.3, r, 1500, 3300, line([0, 0], [0.05, 0.8], [0.12, 1], [0.3, 0])) },
@@ -50,14 +60,7 @@ export const RECIPES: Record<SoundName, Recipe> = {
   cardLift: { level: -31, variants: 4, room: 0.08, poly: 6, jitter: CARD, make: (r) => new Tape(0.28).lay(rub(0.19, r, 1100, 4200, line([0, 0], [0.13, 1], [0.19, 0])), 0, 0.7).lay(snap(r, 1.15), 0.14, 0.5) },
   shuffle: {
     level: -25, variants: 2, room: 0.12, poly: 1, keep: true,
-    make: (r) => {
-      const t = new Tape(1.75), snaps = [0, 1, 2, 3, 4, 5, 6, 7].map(() => snap(r, between(r, 0.85, 1.2)))
-      // Zwei Hälften ineinander blättern, zusammenschieben, zweimal aufstoßen
-      for (let i = 0; i < 34; i++) { const u = i / 34; t.add(snaps[i % 8]!, 0.02 + 0.62 * (u + 0.09 * Math.sin(u * 6.28)), between(r, 0.35, 0.7) * (0.6 + 0.5 * Math.sin(u * 3.14)), i % 2 ? 0.35 : -0.35) }
-      for (let i = 0; i < 26; i++) { const u = i / 26; t.add(snaps[(i * 3) % 8]!, 0.78 + 0.3 * u ** 0.8, between(r, 0.25, 0.45) * (1 - u * 0.4), between(r, -0.2, 0.2)) }
-      t.lay(rub(0.42, r, 900, 2600, line([0, 0], [0.2, 1], [0.42, 0])), 0.74, 0.22)
-      return t.lay(table(r, 0.8), 1.22, 0.75).lay(table(r, 0.8), 1.4, 0.95)
-    },
+    make: (r) => riffle(r, table),
   },
   deal: {
     level: -26, variants: 5, room: 0.1, poly: 6, jitter: { rate: 0.06, gain: 0.15 },

@@ -33,7 +33,7 @@ export class Guest {
     uFig: { value: new THREE.Vector4(0, 0, 1, 1) }, uFace: { value: new THREE.Vector4(0, 0, 1, 1) }, uA: { value: 0 }, uB: { value: 0 }, uLid: { value: 0 },
     uNeck: { value: new THREE.Vector2(505, 330) }, uHead: { value: new THREE.Vector4(500, 200, 120, 130) }, uRest: { value: 580 },
     /** Kopf: Drehung, Versatz x/y, Vorbeugen */
-    uPose: { value: new THREE.Vector4() }, uBreath: { value: 0 }, uLevel: { value: 1 }, uHeat: { value: 0 }, uShow: { value: 0 },
+    uPose: { value: new THREE.Vector4() }, uBreath: { value: 0 }, uLevel: { value: 1 }, uHeat: { value: 0 }, uGlow: { value: new THREE.Color(1, 0.24, 0.05) }, uShow: { value: 0 },
   }
   constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer
@@ -42,7 +42,7 @@ export class Guest {
       // Deckend einsortiert, damit Karten und Tasse davor liegen, aber mit weichem Rand gemischt
       transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       fragmentShader: `
-        uniform sampler2D tFig, tA, tB, tLid; uniform vec4 uFig, uFace, uHead, uPose; uniform vec2 uNeck; uniform float uA, uB, uLid, uRest, uBreath, uLevel, uHeat, uShow; varying vec2 vP; ${KEEP}
+        uniform sampler2D tFig, tA, tB, tLid; uniform vec4 uFig, uFace, uHead, uPose; uniform vec2 uNeck; uniform vec3 uGlow; uniform float uA, uB, uLid, uRest, uBreath, uLevel, uHeat, uShow; varying vec2 vP; ${KEEP}
         vec4 at(sampler2D t, vec4 b, vec2 p){ vec2 q = (p - b.xy) / b.zw; return any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0))) ? vec4(0.0) : texture2D(t, vec2(q.x, 1.0 - q.y)); }
         vec3 over(vec3 c, vec4 f, float k){ return mix(c, f.rgb, f.a * k); }
         void main(){
@@ -58,8 +58,8 @@ export class Guest {
           if (uB > 0.0) col = over(col, at(tB, uFace, p), uB);
           if (uLid > 0.0) col = over(col, at(tLid, uFace, p), uLid);
           col = mix(col * vec3(0.10, 0.12, 0.20), col, clamp(uLevel, 0.0, 1.0)) * (1.0 + 0.3 * max(uLevel - 1.0, 0.0)); col = keepPaint(col);
-          // Lavaschein vom Fenster
-          col += (col * 2.2 + 0.01) * vec3(1.0, 0.24, 0.05) * uHeat * smoothstep(430.0, 760.0, p.x + (300.0 - p.y) * 0.2);
+          // Schein des großen Ereignisses von rechts: Lava im Fenster, Feuerwerk über dem Hafen
+          col += (col * 2.2 + 0.01) * uGlow * uHeat * smoothstep(430.0, 760.0, p.x + (300.0 - p.y) * 0.2);
           gl_FragColor = vec4(col, f.a * uShow);
         }`,
     })
@@ -110,7 +110,8 @@ export class Guest {
     const t = this.to
     t.turn = m === 'denkt' ? 0.025 : m === 'freut' ? -0.03 : 0; t.y = m === 'denkt' ? 5 : 0; t.x = 0; t.lean = m === 'denkt' ? 0.006 : m === 'schock' ? -0.012 : 0
   }
-  update(dt: number, time: number, level: number, heat: number) {
+  /** `heat`, `glow`: Stärke und Farbe des Scheins von rechts hinten */
+  update(dt: number, time: number, level: number, heat: number, glow: THREE.Color) {
     const g = this.now, u = this.u; if (!g) return
     if (this.left > 0 && (this.left -= dt) <= 0) this.face(this.base)
     this.mix = Math.min(1, this.mix + dt * this.speed)
@@ -127,6 +128,6 @@ export class Guest {
     const idle = { turn: Math.sin(this.drift * 0.71) * 0.012 + Math.sin(this.drift * 1.63 + 1) * 0.006, x: Math.sin(this.drift * 0.53 + 2) * 2.2, y: Math.sin(this.drift * 0.9) * 1.1, lean: 0 }
     for (const n of ['turn', 'x', 'y', 'lean'] as const) { h[n] = damp(h[n], this.to[n] + k[n], k[n] ? 16 : 5, dt); k[n] = damp(k[n], 0, 3.2, dt); if (Math.abs(k[n]) < 1e-4) k[n] = 0 }
     u.uPose.value.set(h.turn + idle.turn * calm, h.x + idle.x * calm, h.y + idle.y * calm, h.lean)
-    u.uBreath.value = calm * (0.5 + 0.5 * Math.sin(time * 1.55)); u.uLevel.value = level; u.uHeat.value = heat
+    u.uBreath.value = calm * (0.5 + 0.5 * Math.sin(time * 1.55)); u.uLevel.value = level; u.uHeat.value = heat; u.uGlow.value.copy(glow)
   }
 }

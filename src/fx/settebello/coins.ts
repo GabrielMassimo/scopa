@@ -5,6 +5,7 @@ import { inOutSine, inQuad, outCubic } from '../../core/ease.ts'
 import { clamp, lerp, smooth } from '../../core/util.ts'
 import { GLOSS } from './coin.ts'
 import { COIN_R, COINS, PLACES } from './places.ts'
+import type { Rings } from './sea.ts'
 
 /** Halbe Dicke einer Münze, Halbmesser = 1 */
 export const HALF = 0.15
@@ -22,6 +23,8 @@ const FALL: { a: number; tall: [number, number]; wide: [number, number]; nth: nu
 /** Landungen im Takt der sieben Töne von settebelloHit: ab 0,34 s alle 0,128 s */
 const landing = (i: number) => 0.34 + 0.128 * FALL[i]!.nth
 const PULL = 13
+/** Am Hafen hüpft jede Münze nach der Landung wie ein flacher Stein übers Wasser: Dauer, Höhe und Weite der Sprünge. `NEAR` holt den ersten Aufschlag zur Mitte hin, damit sie im Bild bleibt */
+const SKIPS = [[0.2, 0.42, 0.52], [0.15, 0.22, 0.34], [0.1, 0.08, 0.2]] as const, NEAR = 0.7, MIDDLE = [0, 0.55] as const
 
 interface Coin { p: THREE.Vector3; q: THREE.Quaternion; r: number; full: number; thick: number; from: THREE.Vector3; fromQ: THREE.Quaternion; axis: THREE.Vector3; to: THREE.Vector3 }
 
@@ -31,6 +34,8 @@ export class Seven {
   /** Tuschekontur: dieselben Münzen, etwas größer, nur die Rückseiten */
   readonly edge: THREE.InstancedMesh
   private list: Coin[] = Array.from({ length: COINS }, (_, i) => ({ p: v(), q: q(), r: 0, full: 0, thick: 1, from: v(), fromQ: q(), axis: v().set(Math.sin(i * 2.4), 0.25, Math.cos(i * 2.4)).normalize(), to: v() }))
+  private rings: Rings | null = null
+  private reach = 1
   constructor(geometry: THREE.BufferGeometry, gold: THREE.Material, ink: THREE.Material) {
     this.mesh = new THREE.InstancedMesh(geometry, gold, COINS); this.edge = new THREE.InstancedMesh(geometry, ink, COINS)
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.edge.instanceMatrix = this.mesh.instanceMatrix
@@ -69,15 +74,19 @@ export class Seven {
   /** Ort einer Münze in der Welt */
   place(i: number) { return this.list[i]!.p }
 
-  /** Schlag: Münzen stehen im Kranz um die Karte. `right`, `up`, `out` sind die Achsen des Bildes */
-  blast(at: THREE.Vector3, size: number, right: THREE.Vector3, up: THREE.Vector3, out: THREE.Vector3, wide: number) {
-    this.shine(1); this.list.forEach((c, i) => {
+  /** Schlag: Münzen stehen im Kranz um die Karte. `right`, `up`, `out` sind die Achsen des Bildes. Mit `rings` hüpfen sie nachher übers Wasser */
+  blast(at: THREE.Vector3, size: number, right: THREE.Vector3, up: THREE.Vector3, out: THREE.Vector3, wide: number, rings: Rings | null = null) {
+    this.shine(1); this.rings = rings; this.reach = lerp(0.6, 1, wide); this.list.forEach((c, i) => {
       const f = FALL[i]!, a = rad(f.a), [x0, z0] = f.tall, [x1, z1] = f.wide
       c.from.copy(at).addScaledVector(right, Math.cos(a) * lerp(0.78, 0.98, wide) * size).addScaledVector(up, Math.sin(a) * 1.08 * size).addScaledVector(out, 0.35 * size)
       c.r = COIN_R * size; c.thick = 1.1; c.to.set(lerp(x0, x1, wide), 0, lerp(z0, z1, wide))
       // Im Standbild zeigt jede Münze ihr Gesicht, leicht nach außen gekippt
       axis.copy(up).multiplyScalar(Math.cos(a)).addScaledVector(right, -Math.sin(a)); c.fromQ.setFromUnitVectors(Y, out); basis(c.fromQ, right, out, up); c.fromQ.premultiply(qa.setFromAxisAngle(axis, 0.55))
       c.p.copy(c.from); c.q.copy(c.fromQ)
+      if (!rings) return
+      c.to.x = lerp(MIDDLE[0], c.to.x, NEAR); c.to.z = lerp(MIDDLE[1], c.to.z, NEAR); skipWay(c)
+      let born = landing(i), far = 0
+      ;[...SKIPS, [0, 0, 0] as const].forEach(([dur, , wide], n) => { rings.add(c.to.x + heading.x * far, c.to.z + heading.z * far, born, c.r * (2.3 - 0.4 * n)); born += dur; far += wide * this.reach })
     })
     this.write()
   }
@@ -86,6 +95,7 @@ export class Seven {
     this.list.forEach((c, i) => { this.state(c, i, t, stop) }); this.write()
   }
   private state(c: Coin, i: number, t: number, stop: number) {
+    if (this.rings) return this.skip(c, i, t, stop)
     const T = landing(i) - stop, s = t - stop, r = c.r, way = heading.set(c.to.x - c.from.x, 0, c.to.z - c.from.z).normalize()
     if (s <= 0) { c.p.copy(c.from); c.q.copy(c.fromQ); return }
     const spinRoll = i % 2 ? 1 : -1, edgeH = r * 0.98
@@ -107,13 +117,30 @@ export class Seven {
       c.p.copy(c.to).addScaledVector(dir, dist); c.p.y = floor + hop; c.q.copy(qa)
     }
   }
+  /** Wie `state`, aber flach geworfen: drei Hüpfer nach außen, dreht sich dabei um sich selbst und bleibt liegen */
+  private skip(c: Coin, i: number, t: number, stop: number) {
+    const T = landing(i) - stop, s = t - stop, u = s - T, r = c.r, turn = i % 2 ? 1 : -1
+    if (s <= 0) { c.p.copy(c.from); c.q.copy(c.fromQ); return }
+    skipWay(c)
+    let left = Math.max(0, u), far = 0, hop = 0, tip = 0.3
+    for (const [dur, high, wide] of SKIPS) { const k = Math.min(1, left / dur); far += wide * k; if (left < dur) { hop = high * 4 * k * (1 - k); break } left -= dur; tip *= 0.5; if (wide === SKIPS[2][2]) tip = 0.05 * Math.exp(-8 * left) * Math.abs(Math.cos(left * 30)) }
+    // Vorderkante leicht angehoben
+    side.set(heading.z, 0, -heading.x); axis.copy(Y).applyAxisAngle(side, -tip); qa.setFromUnitVectors(Y, axis).multiply(qb.setFromAxisAngle(Y, turn * (1.2 + i + 13 * (1 - Math.exp(-2.6 * s)))))
+    const floor = r * Math.sin(tip) + r * HALF * c.thick * Math.cos(tip) + 0.016
+    if (u < 0) {
+      const vy = (floor - c.from.y) / T + (PULL * T) / 2
+      c.p.set(lerp(c.from.x, c.to.x, s / T), c.from.y + vy * s - (PULL * s * s) / 2, lerp(c.from.z, c.to.z, s / T))
+      c.q.copy(c.fromQ).premultiply(qb.setFromAxisAngle(c.axis, s * (9 + i))); c.q.slerp(qa, smooth(0.35, 0.95, s / T))
+    } else { c.p.copy(c.to).addScaledVector(heading, far * this.reach); c.p.y = floor + hop; c.q.copy(qa) }
+  }
   /** Vor dem Einsammeln: Lage festhalten */
   hold() { for (const c of this.list) { c.from.copy(c.p); c.fromQ.copy(c.q); c.full = c.r } }
-  /** `t` 0..1: Münzen hüpfen nacheinander zum Ziel und verschwinden darin (ohne Ziel klappen sie weg) */
-  leave(t: number, to: THREE.Vector3 | null) {
+  /** `t` 0..1: Münzen hüpfen nacheinander zum Ziel und verschwinden darin (ohne Ziel klappen sie weg). Mit `since` (Sekunden seit dem Schlag, Dauer des Standbilds) springt am Hafen weiter, wer noch nicht dran ist */
+  leave(t: number, to: THREE.Vector3 | null, since?: [number, number]) {
     this.list.forEach((c, i) => {
       const d = FALL[i]!.nth / 6 * 0.42, k = clamp((t - d) / 0.58), e = k * k * (2.2 - 1.2 * k)
       if (k >= 1) { c.r = 0; return }
+      if (k <= 0 && since && this.rings) { this.skip(c, i, ...since); c.from.copy(c.p); c.fromQ.copy(c.q); return }
       if (to) { c.p.lerpVectors(c.from, to, e); c.p.y = lerp(c.from.y, to.y, e) + Math.sin(Math.PI * e) * 0.75 }
       c.q.copy(c.fromQ).premultiply(qb.setFromAxisAngle(c.axis, k * 7)); c.thick = 1.1
       c.r = c.full * (to ? 1 - 0.55 * outCubic(clamp((k - 0.6) / 0.4)) : 1 - k)
@@ -121,6 +148,8 @@ export class Seven {
     this.write()
   }
 }
+/** Richtung, in die eine Münze davonhüpft: von der Tischmitte weg, landet in `heading` */
+const skipWay = (c: Coin) => heading.set(c.to.x - MIDDLE[0], 0, c.to.z - MIDDLE[1]).normalize()
 const m4 = new THREE.Matrix4(), s3 = v(), p0 = v(), p1 = v(), ring = v(), axis = v(), heading = v(), dir = v(), side = v(), qa = q(), qb = q(), qc = q(), mb = new THREE.Matrix4(), zz = v()
 /** Drehung: Bildseite +y nach `out`, Oberkante -z nach `up` */
 const basis = (to: THREE.Quaternion, right: THREE.Vector3, out: THREE.Vector3, up: THREE.Vector3) => to.setFromRotationMatrix(mb.makeBasis(right, out, zz.copy(up).negate()))

@@ -8,8 +8,10 @@
 /* Liegt ein Blatt auf dem Tisch, räumen die anderen Dinge ihm den Platz */
 .start:has(~ dialog[open]) .auslage { opacity: 0; }
 
-/* Kartenschachtel, auf der Seite die Bilanz, solange Platz ist. --p: ihr Maß */
-.schachtel { --p: calc(1.17 * var(--e)); flex: none; width: calc(240 * var(--p)); height: calc(100 * var(--p)); margin-left: calc(-4 * var(--p)); --dreh: -2.6deg; --hub-x: calc(5 * var(--p)); --hub-y: calc(6 * var(--p)); }
+/* Kartenschachtel, auf der Seite die Bilanz, solange Platz ist. --p: ihr Maß. Rechts liegt die Ansichtskarte des Ortes (css/place.css) auf ihrer offenen Lasche, --k ist deren Maß.
+   Die Karte ragt nach unten über die Zeile hinaus, in die Lücke über der rechten Zündholzschachtel */
+.oben { --p: calc(1.07 * var(--e)); --k: calc(0.63 * var(--e)); position: relative; z-index: 1; flex: none; width: calc(234 * var(--p) + 160 * var(--k)); height: calc(100 * var(--p)); margin-left: calc(12 * var(--e)); }
+.schachtel { width: calc(240 * var(--p)); height: calc(100 * var(--p)); --dreh: -2.6deg; --hub-x: calc(5 * var(--p)); --hub-y: calc(6 * var(--p)); }
 .schachtel h1 { position: absolute; left: calc(12 * var(--p)); top: calc(-0.5 * var(--p)); width: calc(217 * var(--p)); }
 .schachtel p { position: absolute; left: 0; right: 0; bottom: 0; height: 20%; display: grid; place-items: center; font: 400 max(15px, calc(17 * var(--p)))/1 var(--lettern); letter-spacing: 0.02em; white-space: nowrap; color: var(--tusche); }
 
@@ -41,19 +43,24 @@
 
 /* Auf den Marmor gemalte Wörter */
 .verweise { display: flex; justify-content: center; gap: calc(10 * var(--e)); } .verweise .strich { stroke: var(--petrol); }
+/* Durch die Planken im Hafen laufen dunkle Fugen: Dort sind die Wörter hell umrandet, wie vom Schildermaler */
+.auslage:has([data-ort='porto']) :is(.satz, .verweise button) { -webkit-text-stroke: 4.5px #9ac7b9; paint-order: stroke fill; }
 .verweise button { min-width: 48px; height: max(44px, calc(44 * var(--e))); padding: 0 calc(9 * var(--e)); font: 400 max(20px, calc(25 * var(--e)))/1 var(--lettern); letter-spacing: 0.01em; }
 
 @container start (max-height: 700px) { .satz { display: none; } .auslage { --e: min(var(--b), (53cqh - var(--u) - 14px) / 388); } .gegner { padding-top: calc(28 * var(--e)); } .mittel b { top: 55%; } }
-@container start (max-height: 590px) and (max-aspect-ratio: 1/1) { .schachtel { --p: calc(0.9 * var(--e)); } .schachtel p { display: none; } .auslage { --luft: 6px; --e: min(var(--b), (53cqh - var(--u) - 14px) / 372); } }
+@container start (max-height: 590px) and (max-aspect-ratio: 1/1) { .oben { --p: calc(0.9 * var(--e)); } .schachtel p { display: none; } .auslage { --luft: 6px; --e: min(var(--b), (53cqh - var(--u) - 14px) / 372); } }
 
 /* Querformat: links Schachtel und Wörter, rechts Gegner und Wertmarke. Die Tischkante fällt zu den Seiten ab */
 @container start (min-aspect-ratio: 1/1) {
   .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.43 / 374, (53cqh - var(--u) - 34px) / 246); --e: var(--b); height: 53cqh; padding-top: 9px; display: grid; grid: 'pack leute' auto 'pack satz' auto 'mehr haupt' auto / 1fr auto; align-content: space-evenly; justify-items: center; padding-inline: calc(var(--l) + 3cqw) calc(var(--r) + 5cqw); }
-  .schachtel { grid-area: pack; --p: calc(1.28 * var(--e)); margin: 0; align-self: center; }
+  .oben { grid-area: pack; --p: calc(1.2 * var(--e)); --k: calc(0.62 * var(--e)); margin: 0; align-self: center; }
   .gegner { grid-area: leute; margin: 0; padding-top: calc(27 * var(--e)); } .holz.leicht { margin-bottom: calc(5 * var(--e)); } .holz.schwer { margin-bottom: calc(-6 * var(--e)); --dreh: 2.8deg; } .satz { grid-area: satz; margin-top: calc(12 * var(--e)); } .haupt { grid-area: haupt; margin: calc(12 * var(--e)) 0 0 calc(-26 * var(--e)); } .unten { grid-area: mehr; align-self: end; margin: 0 0 0 5cqw; }
 }
 /* Sehr flach (Telefon quer mit Browserleisten): Die Espressotasse reicht weiter herein */
 @container start (min-aspect-ratio: 5/2) { .unten { margin-left: 9cqw; } }
-@container start (min-aspect-ratio: 1/1) and (max-height: 700px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.46 / 374); --e: min(var(--b), (53cqh - var(--u) - 24px) / 184); padding-top: 13px; } .schachtel { --p: calc(1.16 * var(--e)); margin-top: calc(9 * var(--e)); } .gegner { padding-top: calc(26 * var(--e)); } .haupt { margin-top: calc(10 * var(--e)); } }
+@container start (min-aspect-ratio: 1/1) and (max-height: 700px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.46 / 374); --e: min(var(--b), (53cqh - var(--u) - 24px) / 184); padding-top: 13px; } .oben { --p: calc(1.06 * var(--e)); --k: calc(0.56 * var(--e)); margin-top: calc(9 * var(--e)); } .gegner { padding-top: calc(26 * var(--e)); } .haupt { margin-top: calc(10 * var(--e)); } }
 /* Kleines Telefon quer: Die Namen brauchen die Breite */
-@container start (min-aspect-ratio: 1/1) and (max-width: 740px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.505 / 374); padding-inline: 2cqw 4cqw; } .schachtel { --p: calc(1.04 * var(--e)); } .unten { margin-left: 4cqw; } .verweise { gap: 3px; } .verweise button { padding: 0 5px; } .haupt { margin-left: calc(-14 * var(--e)); } }
+@container start (min-aspect-ratio: 1/1) and (max-width: 740px) { .auslage { --b: min(1.9px, (100cqw - var(--l) - var(--r)) * 0.505 / 374); padding-inline: 2cqw 4cqw; } .oben { --p: calc(0.96 * var(--e)); --k: calc(0.54 * var(--e)); } .unten { margin-left: 4cqw; } .verweise { gap: 3px; } .verweise button { padding: 0 5px; } .haupt { margin-left: calc(-14 * var(--e)); } }
+/* Mit offener Partie ist die Reihe rechts breiter: Die Wörter links rücken zusammen und zur Seite, damit die Marke nicht auf „Über" liegt */
+@container start (min-aspect-ratio: 1/1) { .auslage:has(.steuer) .unten { margin: 0 calc(22 * var(--e)) 0 0; } }
+@container start (min-aspect-ratio: 1/1) and (max-height: 500px) { .auslage:has(.steuer) :is(.unten, .verweise) { gap: 2px; } }

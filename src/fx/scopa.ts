@@ -9,8 +9,9 @@ import { rim } from './scopa/cracks.ts'
 import { getKit, type Kit } from './scopa/kit.ts'
 import type { Letter } from './scopa/letters.ts'
 import { TAU } from './scopa/paint.ts'
-import { expose, punch, ringing, turned, V, View } from './scopa/staging.ts'
+import { expose, FLY, GAP, HIT, HOME, LAST, punch, READ, ringing, STOP, turned, V, View, WORD } from './scopa/staging.ts'
 import { goldenSeven } from './settebello.ts'
+import type { PlaceId } from '../stage/places.ts'
 
 export interface ScopaInfo {
   /** Settebello ist mit dabei */
@@ -20,7 +21,7 @@ export interface ScopaInfo {
 }
 
 /** Baut Lettern, Risse und Sterne vorab, damit die erste Scopa nicht ruckelt. Beim Laden aufrufen. */
-export function prepareScopa(fx: Fx): void { getKit(fx) }
+export function prepareScopa(fx: Fx, place: PlaceId = fx.world.place): void { getKit(fx, place) }
 
 /** Scopa: Stille. Die Karte schlägt ein, der Tisch fliegt leer, der Ätna bricht aus, S-C-O-P-A donnert auf den Marmor, alles verschluckt der Tisch. */
 export async function scopa(fx: Fx, take: Take, info: ScopaInfo): Promise<void> {
@@ -29,11 +30,6 @@ export async function scopa(fx: Fx, take: Take, info: ScopaInfo): Promise<void> 
   try { await show.run() } finally { show.end() }
 }
 
-/**
- * Zeiten in echten Sekunden, ausgerichtet an den Klängen: scopaCharge gipfelt am Schlag, scopaHit schlägt 1,06 s später noch einmal zu,
- * dort steht der erste Buchstabe. Die Stöße von eruption (0,77 / 1,3 / 1,85) liegen auf S, O und A.
- */
-const HIT = 1.15, STOP = 0.13, WORD = HIT + 1.06, GAP = 0.27, LAST = WORD + 4 * GAP, READ = LAST + 0.98, HOME = 1.3, FLY = 0.15
 interface Cue { at: number; go: () => void }
 /** Karte im Wirbel */
 interface Flier { c: CardView; from: Pose; /** Platz im Kreis */ slot: number; lag: number; /** Umdrehungen beim Hochreißen */ turns: number; /** Schräglage und Takt des Schaukelns */ lean: number; sway: number; /** zeigt am Ende den Rücken */ under: boolean; back: Pose }
@@ -78,6 +74,7 @@ class Show {
     this.fliers = list.map((c, i) => ({ c, from: c.pose, slot: turn + (sorted.indexOf(c) / list.length) * TAU, lag: i * 0.018, turns: (i % 2 ? 1 : -1) * (1 + (i % 2)), lean: rnd(-0.45, 0.45), sway: rnd(0, TAU), under: i % 3 === 2, back: i < take.taken.length ? take.toPile[i]! : c.pose }))
     this.hands = fx.cards.filter((c) => !all.includes(c) && !c.flat && c.root.position.y > 0).map((c) => ({ c, mine: c.root.position.z > 0, k: rnd(-1, 1) }))
     k.wisp.place(fx.world, view.sheet)
+    k.extra.begin({ view, wide: w, at: this.at, letters: k.title.letters, path: (a, spread, out) => this.ring(a, spread, out) })
     // Läuft nach dem Raumlicht der Welt: Das Gesicht bleibt im Dunkeln sichtbar
     this.stop = fx.clock.onTick((_, t) => {
       const g = fx.world.guest.u.uLevel, { lamp, fill, moon, post } = fx.stage; g.value = Math.max(g.value, this.face); k.wisp.u.uTime.value = t % 600
@@ -119,15 +116,12 @@ class Show {
       cue(HIT - 0.09, () => world.guest.react(mine ? 'schock' : 'freut', this.info.settebello ? 6.4 : 4.4)),
       cue(HIT, () => {
         this.play('scopaHit'); this.play('cardStorm', { delay: STOP })
-        clock.scale = 0.02; stage.rig.shake(0.75); k.crack.put(this.at.x, this.at.z, 0.3); k.star.group.position.copy(this.flat.pos); k.star.group.quaternion.copy(this.view.sheet)
+        clock.scale = 0.02; stage.rig.shake(0.75); k.crack.put(this.at.x, this.at.z, 0.3 * k.look.crack.turn); k.star.group.position.copy(this.flat.pos); k.star.group.quaternion.copy(this.view.sheet)
         world.jolt(this.at, 1)
       }),
       cue(HIT + STOP, () => {
-        clock.scale = 0.55; world.mood(0.1, 0.1); stage.post.glow(0.16); world.veins(this.at, 1, 2.4, '#ff9a1a')
-        const d = k.debris, up = this.at.clone().setY(0.1)
-        d.emit({ at: up, kind: 'chip', count: 26, area: V(0.5, 0, 0.7), push: V(0, 6, 0.6), spread: V(4.6, 3, 3.4), gravity: 9, size: [0.05, 0.13], life: [0.8, 1.6] })
-        d.emit({ at: up, kind: 'ember', count: 22, area: V(0.5, 0, 0.7), push: V(0, 6.5, 0), spread: V(3.4, 3, 2.6), gravity: 5, drag: 0.6, size: [0.04, 0.09], life: [0.9, 1.9] })
-        for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU + rnd(-0.2, 0.2); d.emit({ at: up.clone().add(V(Math.cos(a) * 0.65, 0, Math.sin(a) * 0.95)), kind: 'puff', count: 1, push: V(Math.cos(a) * 5.4, 0.5, Math.sin(a) * 4.6), spread: V(0.6, 0.3, 0.6), drag: 4.5, size: [0.3, 0.52], life: [0.45, 0.75] }) }
+        clock.scale = 0.55; world.mood(0.1, 0.1); stage.post.glow(0.16); world.veins(this.at, 1, 2.4, k.look.veins)
+        k.look.burst(k.debris, this.at.clone().setY(0.1)); k.extra.hit()
       }),
       // Der Berg antwortet
       cue(HIT + 0.29, () => { world.erupt(1); this.play('eruption') }),
@@ -140,14 +134,12 @@ class Show {
   }
   /** Ein Buchstabe schlägt auf: Beben, Riss, Staub, Splitter */
   private land(l: Letter, i: number) {
-    const { fx, k, view } = this, { stage, world } = fx, last = i === 4, foot = l.home.clone().addScaledVector(view.up, -l.half[1]), d = k.debris
+    const { fx, k, view } = this, { stage, world } = fx, last = i === 4, foot = l.home.clone().addScaledVector(view.up, -l.half[1])
     this.play('letterSlam', { gain: last ? 1.15 : i === 5 ? 0.55 : 0.8, rate: last ? 0.8 : i === 5 ? 1.25 : 0.92 + i * 0.05, pan: clamp(l.home.x / 4, -0.6, 0.6) })
     stage.rig.shake(last ? 0.62 : i === 5 ? 0.2 : 0.34)
-    if (i < 5) { k.small[i]!.put(foot.x, foot.z - 0.12, i * 1.9, lerp(0.8, 1, this.wide)); world.jolt(foot, last ? 0.9 : 0.4) }
-    const g = V(l.home.x, 0.12, foot.z)
-    for (let n = 0; n < (last ? 7 : 5); n++) { const s = n % 2 ? 1 : -1, o = l.half[0] * rnd(0.3, 1); d.emit({ at: g.clone().add(V(o * s, 0, rnd(-0.1, 0.15))), kind: 'puff', count: 1, push: V(s * rnd(1.2, 3.4), rnd(0.2, 1), rnd(0.3, 1.8)), drag: 4, size: last ? [0.26, 0.46] : [0.2, 0.36], life: [0.4, 0.65] }) }
-    d.emit({ at: g, kind: 'chip', count: last ? 9 : 5, area: V(l.half[0], 0, 0.1), push: V(0, 4, 1), spread: V(2.6, 1.6, 1.2), gravity: 11, size: [0.04, 0.1], life: [0.5, 0.9] })
-    if (last) { world.veins(this.at, 0.7, 2.2, '#ff9a1a'); d.emit({ at: g, kind: 'ember', count: 14, area: V(2, 0, 0.3), push: V(0, 4.4, 0), spread: V(2, 1.6, 1), gravity: 3.4, drag: 0.5, size: [0.035, 0.08], life: [0.8, 1.6] }) }
+    if (i < 5) { k.small[i]!.put(foot.x, foot.z - 0.12, i * 1.9 * k.look.crack.turn, lerp(0.8, 1, this.wide)); world.jolt(foot, last ? 0.9 : 0.4) }
+    if (last) world.veins(this.at, 0.7, 2.2, k.look.veins)
+    k.look.land(k.debris, l, V(l.home.x, 0.12, foot.z), last); if (i < 5) k.extra.land(l, i)
   }
   private storm(s: number) {
     const { k, wide } = this, t = s - HIT, f = t - STOP
@@ -171,6 +163,7 @@ class Show {
     const c = k.crack.u; c.uOpen.value = t < 0 ? 0 : t < STOP ? 1.7 : lerp(1.7, 5.6, outQuart(clamp(f / 0.5))); c.uGlow.value = 1 - 0.55 * smooth(0.9, 2.6, f)
     k.title.letters.forEach((l, i) => { const d = s - WORD - i * GAP, u = k.small[i]!.u; this.slam(l, i, s, WORD + i * GAP); if (d >= 0) { u.uOpen.value = 2 * outQuart(clamp(d / 0.3)); u.uGlow.value = 1 - 0.6 * smooth(0.2, 1.4, d) } })
     if (this.info.nth > 1) this.slam(k.title.badge(this.info.nth), 5, s, LAST + 0.32)
+    k.extra.storm(s)
   }
   /** Gespielte Karte: steigt, schwebt, holt aus, schlägt ein */
   private liftHero(s: number) {
@@ -229,7 +222,7 @@ class Show {
     const { fx, view } = this, seven = [...this.take.taken, this.take.card].find((c) => c.id === SETTEBELLO)!, a = seven.pose, pos = view.over(0.5, lerp(0.5, 0.47, this.wide), 2.4), to: Pose = { pos, quat: view.card.clone(), scale: view.fit(pos, 0.34, 0.24) }
     // Der Wirbel dreht sich derweil weiter
     const more = 9, storm = Symbol('Wirbel')
-    void fx.clock.tween(more, (t) => { const s = READ + t * more; this.fliers.forEach((l, i) => { if (l.c !== seven) this.whirl(l, i, s - HIT - STOP, s) }); if (this.hero !== seven) this.liftHero(s) }, undefined, { real: true, owner: storm })
+    void fx.clock.tween(more, (t) => { const s = READ + t * more; this.fliers.forEach((l, i) => { if (l.c !== seven) this.whirl(l, i, s - HIT - STOP, s) }); if (this.hero !== seven) this.liftHero(s); this.k.extra.storm(s) }, undefined, { real: true, owner: storm })
     await fx.clock.tween(0.28, (t) => { seven.root.position.lerpVectors(a.pos, to.pos, t); seven.root.quaternion.slerpQuaternions(a.quat, to.quat, t); seven.root.scale.setScalar(lerp(a.scale, to.scale, t)); seven.bend(0) }, outBack, { real: true })
     try { await goldenSeven(fx, seven, { short: true }) } finally { fx.clock.cancel(storm) }
   }
@@ -238,11 +231,11 @@ class Show {
   private homeCues(): Cue[] {
     const { fx, k, take, view } = this, { world, stage } = fx, letters = [...k.title.letters, ...(this.info.nth > 1 ? [k.title.badge(this.info.nth)] : [])], n = this.fliers.length, end = take.toPile.at(-1)!
     return [
-      { at: 0, go: () => { this.play('whoosh', { gain: 0.9, rate: 0.7 }); k.debris.emit({ at: view.over(0.5, 0.45, 3), kind: 'ash', count: 30, area: V(lerp(2.2, 5, this.wide), 1.4, 2), push: V(0.1, -0.55, 0), spread: V(0.25, 0.3, 0.2), size: [0.03, 0.075], life: [1.6, 3], delay: 1.1 }) } },
+      { at: 0, go: () => { this.play('whoosh', { gain: 0.9, rate: 0.7 }); k.look.after(k.debris, view, this.wide) } },
       { at: 0.3, go: () => world.mood(0.62, 0.06) }, { at: 0.38, go: () => world.mood(0.35, 0.06) }, { at: 0.5, go: () => world.mood(0.8, 0.07) }, { at: 0.59, go: () => world.mood(0.62, 0.05) }, { at: 0.68, go: () => world.mood(1, 0.5) },
-      ...letters.map((l, i) => ({ at: this.sink(i) + 0.16, go: () => { this.play('stamp', { gain: 0.35, rate: 0.55 + 0.04 * i }); stage.rig.shake(0.16); const g = l.home.clone().addScaledVector(view.up, -l.half[1] * 0.4).setY(0.1); for (const s of [-1, 1]) k.debris.emit({ at: g.clone().add(V(s * l.half[0] * 0.7, 0, 0)), kind: 'puff', count: 2, area: V(0.2, 0, 0.3), push: V(s * 1.6, 0.4, 0.3), spread: V(0.5, 0.3, 0.9), drag: 4, size: [0.2, 0.36], life: [0.45, 0.7] }) } })),
+      ...letters.map((l, i) => ({ at: this.sink(i) + 0.16, go: () => { this.play('stamp', { gain: 0.35, rate: 0.55 + 0.04 * i }); stage.rig.shake(0.16); k.look.sunk(k.debris, l, l.home.clone().addScaledVector(view.up, -l.half[1] * 0.4).setY(0.1)); if (i < 5) k.extra.sunk(l) } })),
       ...this.fliers.map((_, i) => ({ at: this.leave(i, n) + 0.38, go: () => this.play('cardLand', { gain: 0.4, rate: 1.05 + i * 0.04 }) })),
-      { at: HOME - 0.2, go: () => { this.play('stamp', { gain: 0.8 }); world.jolt(end.pos, 0.42); stage.rig.shake(0.3); for (const s of [-1, 1]) k.debris.emit({ at: end.pos.clone().add(V(s * 0.45, 0.05, 0.1)), kind: 'puff', count: 2, push: V(s * 1.8, 0.3, 0.2), spread: V(0.4, 0.2, 0.8), drag: 5, size: [0.12, 0.22], life: [0.35, 0.5] }); if (take.player === 0) world.guest.react('aerger', 1.3) } },
+      { at: HOME - 0.2, go: () => { this.play('stamp', { gain: 0.8 }); world.jolt(end.pos, 0.42); stage.rig.shake(0.3); k.look.stacked(k.debris, end.pos); if (take.player === 0) world.guest.react('aerger', 1.3) } },
     ]
   }
   /** Von der Mitte nach außen, sonst bliebe kurz „OPA" stehen */
@@ -267,7 +260,7 @@ class Show {
       // Der Marmor verschluckt die Lettern
       letters.forEach((l, i) => { const t = s - this.sink(i), d = clamp(t / 0.34); l.root.position.copy(l.home); l.root.position.y += t < 0 ? 0 : 0.35 * Math.sin(Math.PI * clamp(t / 0.12)) - 3.4 * d * d; l.root.quaternion.copy(view.sheet); turned(l.root.quaternion, 0, 0.35 * d * d, 0.12 * d * (i % 2 ? 1 : -1)); l.root.visible = d < 1 })
       const close = 1 - smooth(0.35, 1.15, s); k.crack.u.uWide.value = close; k.crack.u.uGlow.value = glow * close; for (const c of k.small) { c.u.uWide.value = close; c.u.uGlow.value = Math.min(c.u.uGlow.value, close) }
-      this.throwHands(9, outCubic(clamp((s - 0.7) / 0.5)))
+      this.throwHands(9, outCubic(clamp((s - 0.7) / 0.5))); k.extra.home(s)
     }
   }
 }

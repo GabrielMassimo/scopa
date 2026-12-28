@@ -5,6 +5,7 @@ import { addScore } from '../game/match.ts'
 import { scoreHand } from '../game/score.ts'
 import { SETTEBELLO, type GameEvent, type HandState, type MatchState } from '../game/types.ts'
 import { Lost, type Remote } from '../net/remote.ts'
+import type { PlaceId } from '../stage/places.ts'
 import type { GuestId } from '../stage/salon/pictures.ts'
 import type { Ui } from '../ui/ui.ts'
 import { Director } from './director.ts'
@@ -14,6 +15,7 @@ import { Computer, type Partner } from './partner.ts'
 import { loadGame, loadStats, saveStats, type Settings } from './settings.ts'
 import { GUEST, LEVEL, line, type Occasion } from './talk.ts'
 import { stayAwake } from './awake.ts'
+import { travel } from './setup.ts'
 
 /** Ein Zug als Satz, für alle, die sich das Spiel vorlesen lassen */
 function tell(e: GameEvent, opponent: string): string | null {
@@ -26,6 +28,7 @@ function tell(e: GameEvent, opponent: string): string | null {
   return null
 }
 
+const LOADING = 'Einen Moment …', FAILED = 'Dieser Ort lädt gerade nicht.'
 /** Wird geworfen, wenn der Spieler die laufende Partie verlässt */
 class Quit extends Error {}
 
@@ -43,6 +46,13 @@ export class Game {
   /** Im Menü sitzt da, wer gerade gewählt ist */
   private browsing = false
   private swapping = 0
+  /** Ein neuer Ort wartet, bis der laufende Auftritt vorbei ist */
+  private moving = 0
+  private acting = 0
+  private curtain: (() => void)[] = []
+  /** Es wird gerade abgedunkelt und umgebaut: Der nächste Auftritt wartet so lange */
+  private gate: Promise<void> | null = null
+  private late = 0
   /** Was oben auf dem Streifen steht: Ärger mit der Leitung geht vor */
   private trouble: string | null = null
   private pending: string | null = null
@@ -51,6 +61,8 @@ export class Game {
     this.dir = new Director(fx)
     this.input = new Input(this.dir, ui)
     this.apply(settings)
+    // Der gespeicherte Ort ließ sich beim Start nicht laden, solange steht das Café da: noch einmal versuchen
+    if (settings.place !== fx.world.place) void this.move(settings.place)
     ui.onSettings((s) => this.apply(s))
     ui.onPause((on) => { fx.clock.paused = on })
     ui.onQuit(() => {
@@ -71,6 +83,36 @@ export class Game {
     mood(0.03, 0.14); await this.fx.clock.wait(0.2); if (n !== this.swapping) return
     guest.seat(id); mood(1, 0.42)
   }
+  /** Anderer Ort: Das Licht geht kurz aus, und man sitzt woanders. Mitten in einem Auftritt wartet der Umbau, in der Pause geschieht er sofort */
+  private async move(place: PlaceId) {
+    const n = ++this.moving, { clock, world } = this.fx
+    this.hush(); if (place !== world.place) this.late = window.setTimeout(() => this.strip({ pending: LOADING }), 600)
+    await travel(this.fx, place, async (swap) => {
+      if (n === this.moving) this.hush()
+      while (this.acting) await new Promise<void>((ok) => this.curtain.push(ok))
+      if (n !== this.moving) return
+      let open = () => {}
+      const gate = this.gate = new Promise<void>((ok) => { open = ok })
+      try {
+        if (!clock.paused && world.place !== place) { world.mood(0.03, 0.14); await clock.wait(0.2) }
+        if (n !== this.moving) return
+        swap(); this.fx.stage.redraw(); if (!clock.paused) world.mood(1, 0.42)
+      } finally { if (this.gate === gate) this.gate = null; open() }
+    }).catch(() => {
+      // Netz weg: Es bleibt beim alten Ort, auch in den Einstellungen. Der nächste Versuch lädt neu
+      if (n !== this.moving) return
+      this.settings = { ...this.settings, place: world.place }; this.ui.place(world.place)
+      this.hush(); this.strip({ pending: FAILED }); this.late = window.setTimeout(() => this.hush(), 3500)
+    })
+  }
+  /** Nimmt den Hinweis zum Ort wieder weg. Keine Spieluhr: Gewählt wird meist in der Pause */
+  private hush() { clearTimeout(this.late); if (this.pending === LOADING || this.pending === FAILED) this.strip({ pending: null }) }
+  /** Solange `f` läuft, wird nicht umgebaut */
+  private async act<T>(f: () => Promise<T>): Promise<T> {
+    while (this.gate) await this.gate
+    this.acting++
+    try { return await f() } finally { if (!--this.acting) for (const go of this.curtain.splice(0)) go() }
+  }
   /** Der Gegner sagt etwas. Die Sprechblase zeigt auf seinen Mund */
   private say(when: Occasion, dur = 1.9) {
     const { world, stage } = this.fx, g = world.guest, i = g.info; if (!g.id || !i || this.left) return
@@ -85,7 +127,7 @@ export class Game {
     else if (seven) this.say(mine ? 'meinSettebello' : 'deinSettebello')
     else if (e.take.length >= 3) { g.react(mine ? 'freut' : 'aerger', 1.5); if (Math.random() < 0.5) this.say(mine ? 'meinFang' : 'deinFang', 1.4) }
   }
-  private apply(s: Settings) { if (this.browsing && s.level !== this.settings.level) void this.seat(GUEST[s.level]); this.settings = s; this.fx.audio.setVolume({ fx: s.fx, music: s.music }); this.fx.clock.speed = s.speed }
+  private apply(s: Settings) { if (this.browsing && s.level !== this.settings.level) void this.seat(GUEST[s.level]); if (s.place !== this.settings.place) void this.move(s.place); this.settings = s; this.fx.audio.setVolume({ fx: s.fx, music: s.music }); this.fx.clock.speed = s.speed }
 
   /** `way`: Einladung aus einem Link (Code), oder gleich zurück an den Tisch nach dem Neuladen */
   async run(way: string | 'zurueck' | null = null): Promise<never> {
@@ -171,7 +213,7 @@ export class Game {
       const big = e.t === 'play' && (e.scopa || e.card === SETTEBELLO || e.take.includes(SETTEBELLO))
       this.busy = true; if (big) this.ui.spot(true)
       if (e.t === 'play' && e.player === 1) this.fx.world.guest.reach()
-      try { await this.dir.perform(e) } finally { this.busy = false; if (big) this.ui.spot(false) }
+      try { await this.act(() => this.dir.perform(e)) } finally { this.busy = false; if (big) this.ui.spot(false) }
       this.comment(e)
     }
   }
@@ -214,7 +256,7 @@ export class Game {
         if (tally) { stats.scope += m.hand.scope[0].length; stats.settebelli += score.lines.find((l) => l.key === 'settebello')?.points[0] ?? 0; stats.bestHand = Math.max(stats.bestHand, score.total[0]) }
         const skip: { level: 0 | 1 | 2 } = { level: 0 }
         ui.skippable(true, (all) => { skip.level = all || skip.level === 2 ? 2 : 1 })
-        await countShow(fx, { score, before, after: m.score, target: m.rules.target, names, skip })
+        await this.act(() => countShow(fx, { score, before, after: m.score, target: m.rules.target, names, skip }))
         ui.skippable(false)
         this.dir.clear()
         ui.score(m.score, m.rules.target)
@@ -226,7 +268,7 @@ export class Game {
           if (this.left) throw new Quit()
           ui.skippable(true, () => { fx.clock.speed = 6 }, 'Tippen zum Überspringen')
           this.say(m.winner === 1 ? 'sieg' : 'niederlage', 3)
-          try { await finale(fx, m.winner) } finally { fx.clock.speed = this.settings.speed; ui.skippable(false) }
+          try { await this.act(() => finale(fx, m.winner!)) } finally { fx.clock.speed = this.settings.speed; ui.skippable(false) }
           if (this.left) throw new Quit()
           // Nach einem Sieg spielt die Tarantella, bis es weitergeht
           fx.audio.music(m.winner === 0 ? 'finale' : 'menue')

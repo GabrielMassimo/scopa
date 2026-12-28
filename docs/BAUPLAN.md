@@ -25,6 +25,16 @@ Mafia nur als Stimmung, keine Waffen, keine Gewalt, keine Filmzitate. Kein Besen
 Schriften: siehe `src/ui/styles.css` (alle OFL, lokal eingebunden). Schriftzug SCOPA: `src/assets/salon/scopa.svg`, als 3D-Umrisse
 `src/assets/salon/scopa-buchstaben.json`.
 
+## Orte
+Zwei Schauplätze zur Wahl, die Regeln und die **Zeitpunkte aller Effekte sind überall dieselben**, nur Bild, Licht, Klang und Machart wechseln.
+- **Café** (`caffe`): wie oben, bleibt genau so.
+- **Hafen von Palermo** (`porto`): blaue Stunde an der Cala, Boote, Monte Pellegrino, Leuchtturm, Tisch aus alten Bootsplanken, Zitronen-Granita.
+  Wo im Café Lava glüht und der Ätna ausbricht, läuft hier Meerlicht durch die Fugen und über dem Wasser geht das Feuerwerk des Festino di Santa Rosalia hoch.
+  Farben: Tusche #0E1A2B, Nacht #14203C, Petrol #1F5C66, Türkis #35B7AE, Schaum #EAF6EC, Koralle #E2553D, Zitrone #F2C230, Creme #FCE0B5.
+Aufbau: `src/stage/places.ts` (Liste), `scenery.ts` (was ein Ort können muss), `caffe.ts` und `porto.ts` (die Orte), `world.show(ort)` tauscht,
+`travel` in `src/app/setup.ts` lädt und wärmt vorher vor. Effekte holen ihr Aussehen über den Ort (`look.ts` in `fx/scopa` und `fx/settebello`),
+nie über Abfragen mitten im Ablauf. Ein dritter Ort braucht: Eintrag in `places.ts`, eine `Scenery`, ein `look` je Effekt, Klänge, Postkarte.
+
 ## Raum (three.js, Einheiten)
 Tischplatte ist y = 0. x nach rechts, z zum Spieler hin (unten im Bild), y nach oben. Karte: Breite 1, Höhe 1.62, Dicke 0.014, liegt
 unrotiert offen auf dem Tisch, Bildseite +y, Oberkante -z. Spieler 0 (Mensch) sitzt bei +z, Spieler 1 bei -z.

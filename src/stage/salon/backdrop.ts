@@ -21,7 +21,7 @@ export class Backdrop {
   private hold = 0
   readonly u
   constructor(renderer: THREE.WebGLRenderer) {
-    const room = picture(renderer, 'raum.webp'), glass = picture(renderer, 'scheiben.png', { data: true })
+    const room = picture(renderer, 'raum.webp', { must: true }), glass = picture(renderer, 'scheiben.png', { data: true, must: true })
     this.ready = Promise.all([room.ready, glass.ready])
     this.u = {
       tRoom: { value: room.tex }, tGlass: { value: glass.tex }, uRoom: { value: box(I.raum) }, uGlass: { value: box(I.scheiben) }, uCrater: { value: new THREE.Vector2(...I.krater) },

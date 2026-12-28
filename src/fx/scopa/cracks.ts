@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { makeRandom } from '../../core/util.ts'
 import { KEEP } from '../../stage/salon/pictures.ts'
 import { STONE_R } from '../../stage/camera.ts'
-import { INK, LAVA, OCHRE, TAU } from './paint.ts'
+import { TAU } from './paint.ts'
 
 /** Lage (z) der fernen Tischkante. Dahinter ist kein Marmor, der reißen könnte */
 export const rim = { value: 0 }
@@ -29,20 +29,24 @@ function web(seed: number, arms: number, length: number, width: number, depth: n
   return g
 }
 
-/** Gezeichnete Risse im Marmor: Tuscherand, darin Lava, in der Mitte Ocker. Sie reißen auf, kühlen ab und schließen sich. */
+/** Tuscherand, was in der Tiefe leuchtet, und seine helle Mitte: Lava im Café, Meer am Hafen. `edge`: rohe Bruchkante, rechts breiter als links */
+export interface CrackPaint { ink: THREE.Color; glow: THREE.Color; core: THREE.Color; edge?: THREE.Color }
+/** Gezeichnete Risse im Tisch: Tuscherand, darin leuchtet es. Sie reißen auf, verglimmen und schließen sich. */
 export class Crack {
   readonly mesh: THREE.Mesh
-  readonly u = { /** wie weit gerissen, Welt */ uOpen: { value: 0 }, /** Breite 0..1 */ uWide: { value: 1 }, /** Glut 0..1 */ uGlow: { value: 1 }, uInk: { value: INK }, uLava: { value: LAVA }, uCore: { value: OCHRE }, uRim: rim }
-  constructor(geometry: THREE.BufferGeometry) {
+  readonly u = { /** wie weit gerissen, Welt */ uOpen: { value: 0 }, /** Breite 0..1 */ uWide: { value: 1 }, /** Glut 0..1 */ uGlow: { value: 1 }, uInk: { value: new THREE.Color() }, uLava: { value: new THREE.Color() }, uCore: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uRim: rim }
+  constructor(geometry: THREE.BufferGeometry, paint: CrackPaint) {
+    this.u.uInk.value = paint.ink; this.u.uLava.value = paint.glow; this.u.uCore.value = paint.core; if (paint.edge) this.u.uEdge.value = paint.edge
     this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       // Deckend einsortiert, gleich nach dem Marmor: Tasse, Gegner und Karten liegen darüber
       uniforms: this.u, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       vertexShader: `attribute vec2 aD; varying vec2 vD, vAt; void main(){ vD = aD; vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `uniform float uOpen, uWide, uGlow, uRim; uniform vec3 uInk, uLava, uCore; varying vec2 vD, vAt; ${KEEP}
+      fragmentShader: `uniform float uOpen, uWide, uGlow, uRim; uniform vec3 uInk, uLava, uCore, uEdge; varying vec2 vD, vAt; ${KEEP}
         void main(){ if (length(vAt - vec2(0.0, uRim + ${STONE_R.toFixed(1)})) > ${(STONE_R - 0.05).toFixed(2)}) discard;
           float w = uWide * clamp((uOpen - vD.x) / 0.7, 0.0, 1.0); if (w <= 0.02) discard;
           float e = abs(vD.y) / w, a = fwidth(e) * 0.75, heat = uGlow * (1.0 - smoothstep(0.55, 1.0, vD.x / max(uOpen, 0.01)) * (1.0 - uGlow));
           vec3 c = mix(uInk, uLava * mix(0.35, 1.0, heat), (1.0 - smoothstep(0.62 - a, 0.62 + a, e)) * step(0.04, heat)); c = mix(c, uCore * 1.15, 1.0 - smoothstep(0.30 * heat - a, 0.30 * heat + a, e));
+          ${paint.edge ? 'float in1 = vD.y > 0.0 ? 0.68 : 0.8; c = mix(c, uEdge, smoothstep(in1 - a, in1 + a, e) * (1.0 - smoothstep(0.9 - a, 0.9 + a, e)));' : ''}
           gl_FragColor = vec4(keepPaint(c), 1.0 - smoothstep(1.0 - a, 1.0 + a, e)); }`,
     }))
     this.mesh.position.y = 0.0035; this.mesh.frustumCulled = false; this.mesh.renderOrder = -880; this.mesh.visible = false
@@ -52,3 +56,27 @@ export class Crack {
 }
 export const bigWeb = () => web(1893, 11, 4.6, 0.085, 2)
 export const smallWeb = () => web(77, 5, 1.05, 0.06, 1)
+
+/** Klaffende Fugen: So reißt Holz längs der Faser. Der Spalt läuft fast gerade vom Aufschlag weg, an seinen Rändern stehen lange Zähne, die sich langsam öffnen und jäh schließen */
+function grain(seed: number, runs: [x: number, z: number, way: number, len: number, width: number][]) {
+  const r = makeRandom(seed), pos: number[] = [], data: number[] = [], idx: number[] = []
+  const run = (x: number, z: number, way: number, len: number, w: number, d0: number, forks: number) => {
+    let base = -1, t = 0, side = r() < 0.5 ? 1 : -1; const mid = (k: number) => x + 0.35 * w * Math.sin(k * 5 + seed + x * 3) * k
+    const cut = (k: number, a: number, b: number) => { const here = pos.length / 3, d = d0 + len * k, fade = k >= 1 ? 0 : (1 - k) ** 0.5; pos.push(mid(k) + a * w * fade, 0, z + way * len * k, mid(k) - b * w * fade, 0, z + way * len * k); data.push(d, 1, d, -1); if (base >= 0) idx.push(base, base + 1, here, base + 1, here + 1, here); base = here }
+    // Ein Zahn: Der eine Rand läuft weg, der andere bleibt gerade, dann springt er zurück
+    while (t < 1) { const long = (0.3 + 0.5 * r()) / len, wide = 0.75 + 0.6 * r(), slim = 0.3 + 0.2 * r(); cut(t, side > 0 ? slim : 0.45, side > 0 ? 0.45 : slim); t += long; if (t >= 1) break; cut(t, side > 0 ? wide : 0.55, side > 0 ? 0.55 : wide); if (forks > 0 && r() < 0.5) run(mid(t) + side * wide * w * 0.8, z + way * len * t, way, len * (0.16 + 0.16 * r()), w * 0.4, d0 + len * t, 0); t += (0.08 + 0.06 * r()) / len; side = r() < 0.6 ? -side : side }
+    cut(1, 0, 0)
+  }
+  for (const [x, z, way, len, w] of runs) run(x, z, way, len, w, Math.hypot(x, z) * 0.6, 2)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aD', new THREE.Float32BufferAttribute(data, 2)); g.setIndex(idx)
+  return g
+}
+/** Hafen: vom Loch aus die Fugen entlang (alle 1,32 von der Mitte der mittleren Planke, siehe stage/porto/planks.ts), dazwischen gespaltene Bretter */
+export const seams = () => grain(2207, [
+  [-0.66, 0.9, 1, 3.4, 0.17], [0.66, 0.9, 1, 3.8, 0.19], [-0.66, -0.9, -1, 2.2, 0.13], [0.66, -0.9, -1, 2.2, 0.13], [-0.16, 1.4, 1, 1.4, 0.1], [0.3, 1.4, 1, 2.1, 0.12], [0.1, -1.3, -1, 1.2, 0.08],
+  [-1.98, 0.1, 1, 2.8, 0.14], [-1.98, -0.1, -1, 1.9, 0.11], [1.98, 0.2, 1, 3, 0.15], [1.98, 0, -1, 1.9, 0.11], [-1.3, 0.95, 1, 1.1, 0.09], [1.25, 1, 1, 1.6, 0.1],
+  [-3.3, 0.2, 1, 2, 0.1], [-3.3, 0, -1, 1.5, 0.08], [3.3, 0.1, 1, 2.2, 0.1], [3.3, -0.1, -1, 1.5, 0.08],
+])
+/** Unter jedem Buchstaben spaltet sich das Brett */
+export const split = () => grain(59, [[0, 0, 1, 0.9, 0.12], [0, 0.04, -1, 0.7, 0.12], [0.27, 0.15, 1, 0.5, 0.07], [-0.28, 0, 1, 0.55, 0.08], [-0.24, 0.05, -1, 0.4, 0.07]])

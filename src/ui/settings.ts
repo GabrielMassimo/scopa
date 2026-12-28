@@ -3,6 +3,8 @@ import type { Settings } from '../app/settings.ts'
 import { DEFAULT_RULES } from '../game/types.ts'
 import { h, sound, uid } from './dom.ts'
 import { isIos } from './install.ts'
+import { PLACES } from '../stage/places.ts'
+import { placeWords, setPlace } from './place.ts'
 import { circle, matchstick } from './print/things.ts'
 import { button, openSheet } from './sheet.ts'
 
@@ -46,11 +48,21 @@ export function openSettings(host: HTMLElement, a: SettingsAccess, onAbout: () =
     a.set({ quality: v })
     reload.replaceChildren(...(v === started ? [] : [h('p', null, 'Wirkt nach dem Neuladen. Deine Partie bleibt gespeichert.'), button('Jetzt neu laden', () => location.reload(), 'blatt-verweis')]))
   }
+  // Lädt ein Ort nicht, springt die Wahl zurück, und der Satz dazu steht hier: Den Streifen oben verdeckt das Blatt auf kleinen Schirmen
+  let picked = s.place
+  const where = choice('Ort', placeWords(), s.place, (place) => { picked = place; setPlace(a, place) }), failed = h('div', { class: 'wahl-hinweis', role: 'status' })
+  const back = () => {
+    const now = a.get().place; failed.textContent = now === picked ? '' : 'Dieser Ort lädt gerade nicht.'; picked = now
+    where.querySelectorAll('input').forEach((e, i) => { e.checked = PLACES[i] === now })
+  }
+  addEventListener('ui-ort', back)
   const sheet = openSheet(host, {
+    onClose: () => removeEventListener('ui-ort', back),
     title: 'Einstellungen', sub: versus ? 'An diesem Tisch bleiben die Regeln, wie sie sind. Änderungen gelten, wenn du neu einlädst.' : 'Regeln gelten ab der nächsten Partie.', closable: true, cls: 'einstellungen',
     body: [
       choice('Punkte zum Sieg', [[11, '11'], [16, '16'], [21, '21']], s.rules.target, (target) => a.set({ rules: { ...a.get().rules, target } })),
       ...houseRules().map((r) => yesNo(r.title, r.brief, rulesOf(s.rules)[r.key] ?? false, (on) => a.set({ rules: { ...a.get().rules, [r.key]: on } }))),
+      where, failed,
       choice('Tempo', [[1, 'gemütlich'], [1.4, 'flott'], [1.9, 'schnell']], s.speed, (speed) => a.set({ speed })),
       volume('Effekte', s.fx, (fx) => a.set({ fx }), () => sound('uiTap')), volume('Musik', s.music, (music) => a.set({ music })),
       isIos() ? h('p', { class: 'wahl-hinweis' }, 'Kein Ton? Dann ist dein Gerät wohl stumm geschaltet.') : null,

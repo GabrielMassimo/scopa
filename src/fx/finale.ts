@@ -1,22 +1,30 @@
-// Ende der Partie. Sieg: Feuerwerk über dem Ätna, die Karten regnen zum Rad auf den Tisch, davor steht „Vittoria!". Niederlage: kurz und würdig.
+// Ende der Partie. Sieg: Feuerwerk über dem Ätna oder über dem Hafen, die Karten regnen zum Rad auf den Tisch, davor steht „Vittoria!". Niederlage: kurz und würdig.
 import * as THREE from 'three'
 import type { CardView } from '../cards/card.ts'
 import { rest } from '../cards/layout.ts'
 import { Fireworks } from '../count/fireworks.ts'
 import { Board, SNIPS, Stand, V } from '../count/kit.ts'
 import { word } from '../count/letters.ts'
-import { CREAM, OCHRE, RED } from '../count/paint.ts'
+import { CREAM, INK, type LetterStyle, OCHRE, RED } from '../count/paint.ts'
 import { star } from '../count/props.ts'
 import { inBack, inCubic, inOutCubic, inOutSine, inQuad, outBack, outCubic } from '../core/ease.ts'
 import { clamp, lerp, reducedMotion, rnd } from '../core/util.ts'
 import { type Player, rankOf } from '../game/types.ts'
 import { framing } from '../stage/camera.ts'
+import type { PlaceId } from '../stage/places.ts'
 import type { Fx } from './context.ts'
 import { burst } from './particles.ts'
 
 const TAU = Math.PI * 2, Y = V(0, 1, 0), Z = V(0, 0, 1)
-/** Raketen: Start in Sekunden, Ort im Bildraum, Größe */
+/** Raketen: Start in Sekunden, Ort im Bildraum, Größe. Im Café stehen sie im Fenster */
 const ROCKETS = [[0.62, 745, 118, 1], [1.12, 868, 96, 0.9], [1.6, 792, 74, 0.8], [2.02, 800, 122, 1.35], [2.72, 726, 86, 0.8], [3.18, 872, 128, 1], [3.7, 770, 96, 1.1], [4.2, 850, 80, 0.85]] as const
+/** Am Hafen ist der ganze Himmel frei: dieselben Sekunden, rings um den Gegner. Erst Hochformat, dann Querformat */
+const OPEN = [[[318, 56, 1.35], [700, 36, 1.35], [430, -8, 1.1], [512, 40, 2.6], [312, 26, 1.2], [716, 74, 1.4], [600, -6, 1.5], [356, 60, 1.3]], [[200, 118, 1.1], [850, 108, 1.1], [-60, 128, 1], [512, 140, 2.2], [1080, 118, 1.1], [296, 108, 1], [760, 110, 1.2], [1190, 130, 1]]] as const
+/** Was am Ende je Ort anders aussieht: Lettern, Zackenschild, Papierschnipsel, Raketen */
+const LOOK: Record<PlaceId, { word: LetterStyle; star: readonly [string, string, string]; snips: THREE.Color[]; rockets: readonly (readonly [string, string])[] }> = {
+  caffe: { word: 'creme', star: [INK, RED, CREAM], snips: SNIPS, rockets: [[RED, CREAM], [OCHRE, CREAM], [CREAM, OCHRE], ['#4E9A8A', CREAM]] },
+  porto: { word: 'meer', star: ['#0E1A2B', '#E2553D', CREAM], snips: ['#EAF6EC', '#E2553D', '#F2C230', '#35B7AE'].map((c) => new THREE.Color(c)), rockets: [['#E8543A', '#F6C83A'], ['#F6C83A', '#F3F7E6'], ['#F3F7E6', '#3FC4B6'], ['#3FC4B6', '#F3F7E6']] },
+}
 /** Karte unter den Tisch, Aussehen auf Anfang */
 function stow(c: CardView) { c.halt(); c.calm(); c.mesh.position.set(0, 0, 0); c.mesh.rotation.set(0, 0, 0); c.root.position.set(0, -20, 0); c.root.quaternion.identity(); c.root.scale.setScalar(1) }
 
@@ -30,18 +38,18 @@ export async function finale(fx: Fx, winner: Player): Promise<void> {
   }
 }
 /** Schriftzug in Bildpunkten `width` breit, steht bei (x, y) aufrecht zur Kamera */
-function lettering(board: Board, own: THREE.Group, text: string, x: number, y: number, width: number, arch: number) {
-  const at = board.ground(x, y, 0.9), stand = new Stand(board, at, 0), hold = new THREE.Group(), w = word(text, 'creme', { arch, gap: 0.03 }), size = width / w.userData.wide / board.px(at)
+function lettering(board: Board, own: THREE.Group, text: string, x: number, y: number, width: number, arch: number, style: LetterStyle) {
+  const at = board.ground(x, y, 0.9), stand = new Stand(board, at, 0), hold = new THREE.Group(), w = word(text, style, { arch, gap: 0.03 }), size = width / w.userData.wide / board.px(at)
   hold.position.copy(at); hold.quaternion.copy(stand.quat); w.scale.setScalar(size); hold.add(w); own.add(hold)
   return { at, stand, size, hold, wide: w.userData.wide as number, letters: w.children as THREE.Mesh[] }
 }
 
 async function triumph(fx: Fx, own: THREE.Group, wide: boolean, calm: boolean) {
-  const { clock, stage, world, audio, cards } = fx, { rig } = stage, { guest } = world, w = stage.width, h = stage.height, f = framing(rig.aspect)
-  // Kamera rückt parallel ans Fenster heran, Gesicht und Ätna stehen nebeneinander über dem Tisch
-  const shot = calm ? rig.shotFor('spiel') : rig.closer(rig.shotFor('spiel'), wide ? 1.26 : 1.32, wide ? 0.5 : 0.47, (wide ? 95 : 168) * f.unit), board = new Board(shot, w, h)
+  const { clock, stage, world, audio, cards } = fx, { rig } = stage, { guest } = world, w = stage.width, h = stage.height, f = framing(rig.aspect), look = LOOK[world.place]
+  // Kamera rückt parallel ans Fenster heran, Gesicht und Ätna stehen nebeneinander über dem Tisch. Am Hafen bleibt sie in der Mitte
+  const shot = calm ? rig.shotFor('spiel') : rig.closer(rig.shotFor('spiel'), wide ? 1.26 : 1.32, wide ? 0.5 : 0.47, world.rocket ? 0 : (wide ? 95 : 168) * f.unit), board = new Board(shot, w, h)
   const y0 = h * (calm ? (wide ? 0.72 : 0.68) : wide ? 0.77 : 0.735), hub = board.ground(w / 2, y0), R = (wide ? h * 0.33 : Math.min(w * 0.53, h * 0.245)) / board.px(hub), s = R * 0.5
-  const text = lettering(board, own, 'Vittoria!', w / 2, y0, wide ? Math.min(w * 0.58, h * 1.05) : w * 0.93, 0.2)
+  const text = lettering(board, own, 'Vittoria!', w / 2, y0, wide ? Math.min(w * 0.58, h * 1.05) : w * 0.93, 0.2, look.word)
   text.hold.visible = false
   guest.react('schock', 3.1); world.mood(calm ? 0.55 : 0.24, 0.4)
   // Kartenrosette: außen die zwölf Figuren im Wechsel mit Rückseiten, innen Sechsen und Siebenen. Jede Karte liegt leicht gekippt auf der vorigen, so schließt sich der Kreis
@@ -72,16 +80,15 @@ async function triumph(fx: Fx, own: THREE.Group, wide: boolean, calm: boolean) {
     }
   })
   /** Rakete samt farbigem Schein auf dem Tisch */
-  const paints = [[RED, CREAM], [OCHRE, CREAM], [CREAM, OCHRE], ['#4E9A8A', CREAM]] as const
-  const shoot = async (x: number, y: number, size: number, k: number) => { const [c, tip] = paints[k % 4]!; await sky.shoot(x, y, size, c, tip); void fx.light(board.ground(w * 0.6, h * 0.52, 2.5), c, 5 * size, 0.6, 9) }
+  const shoot = async (x: number, y: number, size: number, k: number) => { const [c, tip] = look.rockets[k % 4]!; await sky.shoot(x, y, size, c, tip); void fx.light(board.ground(w * 0.6, h * 0.52, 2.5), c, 5 * size, 0.6, 9) }
   try {
     audio.play('heartbeat', { gain: 1.1 }); audio.play('scopaCharge', { gain: 0.5, rate: 1.4 })
     void rig.move(shot, 0.8, inOutCubic)
     void clock.wait(0.4).then(() => { world.erupt(0.75); audio.play('eruption', { gain: 0.6 }) })
-    ROCKETS.forEach(([at, x, y, size], i) => { void clock.wait(at).then(() => shoot(x, y, size, i)) })
+    ROCKETS.forEach(([at, ...spot], i) => { const [x, y, size] = world.rocket ? OPEN[wide ? 1 : 0]![i]! : spot; void clock.wait(at).then(() => shoot(x, y, size, i)) })
     // Der Schriftzug schlägt mitten ins Rad
     await clock.wait(2.24)
-    const up = board.out, hit = star(true), base = text.hold.position.clone(), turn = 0.05
+    const up = board.out, hit = star(true, look.star), base = text.hold.position.clone(), turn = 0.05
     text.hold.visible = true; audio.play('whoosh', { gain: 0.9, rate: 0.8 })
     await clock.tween(0.24, (t) => { text.hold.position.copy(base).addScaledVector(up, 5.5 * (1 - inQuad(t))); text.hold.rotation.set(0, 0, 0); text.hold.quaternion.copy(text.stand.quat).multiply(q.setFromAxisAngle(Z, turn + 0.3 * (1 - t))) })
     text.hold.position.copy(base)
@@ -91,7 +98,7 @@ async function triumph(fx: Fx, own: THREE.Group, wide: boolean, calm: boolean) {
     // Der Stern bleibt als Schild hinter dem Wort stehen, das Rad tritt zurück: So ist es auf den bunten Karten gut zu lesen
     const half = (text.size * text.wide) / 2, plate = (k: number) => { const z = Math.max(0.001, k); hit.scale.set(z * half * 1.12, z * R * 0.74, 1) }
     void clock.tween(0.45, (t) => { plate(1.12 * outBack(t)); wheel.tone = lerp(1.25, 0.74, t) })
-    void burst(fx, { at: base.clone().addScaledVector(up, -0.6), area: V(R * 1.1, 0.1, R * 0.3), kind: 'chip', color: SNIPS, count: 80, speed: [5, 11], dir: V(0, 1, -0.1), spread: 0.8, gravity: 4.5, drag: 1, size: [0.1, 0.22], life: [1.2, 2.4], floor: 0.03 })
+    void burst(fx, { at: base.clone().addScaledVector(up, -0.6), area: V(R * 1.1, 0.1, R * 0.3), kind: 'chip', color: look.snips, count: 80, speed: [5, 11], dir: V(0, 1, -0.1), spread: 0.8, gravity: 4.5, drag: 1, size: [0.1, 0.22], life: [1.2, 2.4], floor: 0.03 })
     void clock.tween(0.75, (t) => { wheel.hop = t * 0.75 }).then(() => { wheel.hop = -1 })
     clock.scale = 0.05; await clock.wait(0.1, { real: true }); clock.scale = 1
     // Stehen lassen: Rad dreht gemächlich, Lettern tanzen eine Welle, der Gegner zieht im Geist die Mütze
@@ -114,17 +121,18 @@ async function triumph(fx: Fx, own: THREE.Group, wide: boolean, calm: boolean) {
 
 async function defeat(fx: Fx, own: THREE.Group, wide: boolean, calm: boolean) {
   const { clock, stage, world, audio, cards } = fx, { rig } = stage, { guest } = world, w = stage.width, h = stage.height, home = rig.shotFor('spiel'), board = new Board(home, w, h)
-  const text = lettering(board, own, 'Peccato!', w / 2, h * (wide ? 0.7 : 0.62), wide ? Math.min(w * 0.44, h * 0.8) : w * 0.8, 0), base = text.letters.map((m) => (m.userData.home as THREE.Vector3).clone())
+  const text = lettering(board, own, 'Peccato!', w / 2, h * (wide ? 0.7 : 0.62), wide ? Math.min(w * 0.44, h * 0.8) : w * 0.8, 0, LOOK[world.place].word), base = text.letters.map((m) => (m.userData.home as THREE.Vector3).clone())
   world.mood(0.34, 0.6); audio.play('loseCadence'); guest.react('freut', 1.9)
   if (calm) { await clock.wait(1.7); guest.reach(); guest.react('ruhe', 1); await clock.wait(1.1); return }
   void rig.move(rig.closer(home, 1.08, (wide ? 0.41 : 0.36) * 1.08), 2.7, inOutSine)
-  // Seine Karten schieben sich unter den Händen hervor, rutschen über den Marmor und über die vordere Kante
+  // Seine Karten schieben sich unter den Händen hervor, rutschen über den Marmor und über die vordere Kante. Am Hafen nimmt eine Welle sie mit, sie treiben obenauf
+  const afloat = !!world.wash; if (world.wash) { world.wash(2.9); audio.play('whoosh', { gain: 0.6, rate: 0.55 }) }
   const slides = cards.filter((_, i) => i % 3 === 1).map((c, i) => { const x = clamp(((i * 5) % 14) / 6.5 - 1 + rnd(-0.12, 0.12), -1, 1); return { c, t0: 0.1 + i * 0.085, x0: x * 0.5, x1: x * (wide ? 5 : 2.2), yaw: rnd(-0.5, 0.5), spin: rnd(-1.1, 1.1), y: rest + i * 0.006 } })
   const z0 = board.ground(w / 2, h * (wide ? 0.42 : 0.37)).z, z1 = board.ground(w / 2, h * 1.16).z; let now = 0
   audio.play('cardSlide', { gain: 0.8, rate: 0.7, delay: 0.1 }); audio.play('cardSlide', { gain: 0.6, rate: 0.6, delay: 0.7 })
   const off = clock.onTick((dt) => {
     now += dt
-    for (const d of slides) { const t = clamp((now - d.t0) / 1.5); if (!t) continue; const k = lerp(t, t * t, 0.45); d.c.root.position.set(lerp(d.x0, d.x1, k), d.y, lerp(z0, z1, k)); d.c.root.quaternion.setFromAxisAngle(Y, d.yaw + d.spin * k); d.c.root.scale.setScalar(outCubic(clamp(t * 5))) }
+    for (const d of slides) { const t = clamp((now - d.t0) / 1.5); if (!t) continue; const k = lerp(t, t * t, 0.45); const roll = afloat ? Math.sin(now * 5 + d.yaw * 9) : 0; d.c.root.position.set(lerp(d.x0, d.x1, k), d.y + (afloat ? 0.07 + 0.03 * roll : 0), lerp(z0, z1, k)); d.c.root.quaternion.setFromAxisAngle(Y, d.yaw + d.spin * k); if (afloat) d.c.root.rotateZ(0.05 * roll); d.c.root.scale.setScalar(outCubic(clamp(t * 5))) }
   })
   try {
     // Lettern klappen eine nach der anderen vom Tisch auf

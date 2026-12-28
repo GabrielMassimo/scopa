@@ -1,6 +1,7 @@
 import type { CardId, HandScore, Level, Player, Rules } from '../game/types.ts'
 import type { Figure, Person } from '../net/protocol.ts'
 import { saveSettings, type Settings, type Stats } from '../app/settings.ts'
+import type { PlaceId } from '../stage/places.ts'
 import { h, sound } from './dom.ts'
 import { openAbout, openRules } from './guide.ts'
 import { Hud } from './hud.ts'
@@ -59,6 +60,8 @@ export interface Ui {
   /** Ladebalken 0..1, danach ausblenden */
   loading(part: number): void
   onSettings(f: (s: Settings) => void): void
+  /** Der gewählte Ort ließ sich nicht laden: Anzeige und Einstellung zurück auf diesen */
+  place(p: PlaceId): void
   /** Spieler will zurück ins Menü */
   onQuit(f: () => void): void
   /** Pausenblatt offen: Animationen und Gegner halten an */
@@ -149,6 +152,7 @@ export function createUi(host: HTMLElement, settings: Settings): Ui {
       if (part >= 1 && !el.hasAttribute('data-fertig')) { el.setAttribute('data-fertig', ''); el.inert = true; keepOffline(); setTimeout(() => el.remove(), 1500) }
     },
     onSettings(f) { changed = f },
+    place(p) { current = { ...current, place: p }; saveSettings(current); dispatchEvent(new CustomEvent('ui-ort')) },
     onQuit(f) { quit = f },
     onPause(f) { paused = f },
   }

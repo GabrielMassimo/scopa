@@ -3,6 +3,13 @@ import type { CardView } from '../../cards/card.ts'
 import { clamp, smooth } from '../../core/util.ts'
 import type { Shot } from '../../stage/camera.ts'
 import type { Stage } from '../../stage/stage.ts'
+import type { Letter } from './letters.ts'
+
+/**
+ * Zeiten in echten Sekunden, ausgerichtet an den Klängen: scopaCharge gipfelt am Schlag, scopaHit schlägt 1,06 s später noch einmal zu,
+ * dort steht der erste Buchstabe. Die Stöße von eruption (0,77 / 1,3 / 1,85) liegen auf S, O und A. Gilt an jedem Ort.
+ */
+export const HIT = 1.15, STOP = 0.13, WORD = HIT + 1.06, GAP = 0.27, LAST = WORD + 4 * GAP, READ = LAST + 0.98, HOME = 1.3, FLY = 0.15
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 
@@ -31,6 +38,28 @@ export class View {
   /** Größe einer Karte, die an diesem Ort höchstens so breit und so hoch wie diese Anteile des Bildes ist */
   fit(p: THREE.Vector3, wide: number, high: number) { return this.tall(p) * Math.min(wide * this.aspect, high / 1.62) }
 }
+
+/** Aufstellung einer Vorstellung für das, was ein Ort dazugibt */
+export interface Scene {
+  view: View; /** Breitbild 0..1 */ wide: number; /** Einschlag auf dem Tisch */ at: THREE.Vector3; letters: readonly Letter[]
+  /** Ort auf der Kreisbahn der Karten: Winkel, Abstand von der Mitte (1 = auf der Bahn) */
+  path: (a: number, spread: number, out: THREE.Vector3) => THREE.Vector3
+}
+/** Was ein Ort zusätzlich auf die Bühne bringt. `storm` und `home` bekommen dieselben Sekunden wie der Rest */
+export interface Extra {
+  readonly group: THREE.Object3D
+  begin(scene: Scene): void
+  hit(): void
+  storm(s: number): void
+  land(l: Letter, i: number): void
+  home(s: number): void
+  sunk(l: Letter): void
+  /** Läuft immer mit, auch nach der Vorstellung */
+  tick(dt: number): void
+  reset(): void
+}
+/** Nichts dazu */
+export const NOTHING = (): Extra => ({ group: new THREE.Group(), begin() {}, hit() {}, storm() {}, land() {}, home() {}, sunk() {}, tick() {}, reset() {} })
 
 const qa = new THREE.Quaternion(), AY = V(0, 1, 0), AX = V(1, 0, 0), AZ = V(0, 0, 1)
 /** Zusätzliche Drehungen in Kartenachsen: in der Ebene, um die Querachse, um die Längsachse */

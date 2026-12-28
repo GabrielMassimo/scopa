@@ -82,7 +82,7 @@ export class Marble {
     arr.magFilter = arr.minFilter = THREE.LinearFilter; arr.needsUpdate = true
     this.u.uVeins.value = rt.texture; this.u.uNoise.value = noise; this.u.uArrival.value = arr
 
-    const stone = picture(renderer, 'marmor.webp', { repeat: true }); this.u.tStone.value = stone.tex; this.ready = stone.ready
+    const stone = picture(renderer, 'marmor.webp', { repeat: true, must: true }); this.u.tStone.value = stone.tex; this.ready = stone.ready
     // Nur das sichtbare Stück der großen Scheibe
     const geo = new THREE.CircleGeometry(STONE_R, 160, Math.PI / 2 - 0.62, 1.24); geo.rotateX(-Math.PI / 2)
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0, envMapIntensity: 0.35 })

@@ -13,20 +13,21 @@ export const FACES = ['blinzel', 'denkt', 'freut', 'schock', 'aerger'] as const
 export type Face = (typeof FACES)[number]
 export interface GuestInfo { id: GuestId; name: string; figur: Box; miene: Box; hals: Spot; kinn: Spot; scheitel: Spot; augen: [Spot, Spot]; tisch: number }
 
-const urls = import.meta.glob<string>('../../assets/salon/**/*.{webp,png}', { eager: true, query: '?url', import: 'default' })
+const urls = import.meta.glob<string>(['../../assets/salon/**/*.{webp,png}', '../../assets/porto/**/*.{webp,png}'], { eager: true, query: '?url', import: 'default' })
 const infos = import.meta.glob<GuestInfo>('../../assets/salon/*/figur.json', { eager: true, import: 'default' })
-export const url = (name: string) => urls[`../../assets/salon/${name}`] ?? ''
+/** Bilder des Cafés und die Figuren stehen unter ihrem Namen, die des Hafens unter „porto/…" */
+export const url = (name: string) => urls[`../../assets/${name.startsWith('porto/') ? '' : 'salon/'}${name}`] ?? ''
 export const guestInfo = (id: GuestId) => infos[`../../assets/salon/${id}/figur.json`]!
 
 const loader = new THREE.ImageLoader()
-/** Textur gibt es sofort (durchsichtig), das Bild kommt nach. `ready` wartet darauf. */
-export function picture(renderer: THREE.WebGLRenderer, name: string, o: { repeat?: boolean; data?: boolean } = {}) {
+/** Textur gibt es sofort (durchsichtig), das Bild kommt nach. `ready` wartet darauf. `must`: Fehlt es auch beim zweiten Versuch, schlägt `ready` fehl, statt die Stelle leer zu lassen. */
+export function picture(renderer: THREE.WebGLRenderer, name: string, o: { repeat?: boolean; data?: boolean; must?: boolean } = {}) {
   const tex = new THREE.Texture()
   tex.colorSpace = o.data ? THREE.NoColorSpace : THREE.SRGBColorSpace
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
   if (o.repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  const get = () => loader.loadAsync(url(name)).then((img) => { tex.image = img; tex.needsUpdate = true; renderer.initTexture(tex) }, () => { /* fehlt das Bild, bleibt die Stelle leer */ })
-  const ready = get()
+  const load = () => loader.loadAsync(url(name)), first = o.must ? load().catch(load) : load()
+  const ready = first.then((img) => { tex.image = img; tex.needsUpdate = true; renderer.initTexture(tex) }, (e: unknown) => { if (o.must) throw e /* sonst bleibt die Stelle leer */ })
   renderer.domElement.addEventListener('webglcontextrestored', () => { tex.needsUpdate = true })
   return { tex, ready }
 }

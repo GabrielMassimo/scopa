@@ -1,5 +1,5 @@
 // Spielt mit echten Klicks im unsichtbaren Browser und prüft dabei, dass Bild und Spielstand zusammenpassen.
-// node scripts/partie.mjs [--port 5183] [--format hoch|quer] [--sekunden 50] [--tempo 14] [--nach ordner]
+// node scripts/partie.mjs [--port 5183] [--format hoch|quer] [--sekunden 50] [--tempo 14] [--nach ordner] [--ort porto]
 import { open } from './browser.mjs'
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1] }
 const wide = arg('format', 'hoch') === 'quer', limit = Number(arg('sekunden', 50)) * 1000, speed = Number(arg('tempo', 14)), out = arg('nach')
@@ -8,6 +8,7 @@ const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleas
 const seen = { zuege: 0, haende: 0, partien: 0, optionen: 0 }
 try {
   await page.goto(`http://localhost:${arg('port', '5183')}/`)
+  if (arg('ort')) { await page.eval(`(localStorage.setItem('scopa-einstellungen', JSON.stringify({ place: '${arg('ort')}' })), 1)`); await page.goto(`http://localhost:${arg('port', '5183')}/`) }
   const t0 = Date.now()
   while (!(await page.eval('!!window.spiel'))) { if (Date.now() - t0 > 30000) throw new Error('Spiel startet nicht: ' + page.errors.join('\n')); await page.wait(150) }
   await page.eval(`return import('/src/game/rules.ts').then((m) => { window.regeln = m; return 1 })`)

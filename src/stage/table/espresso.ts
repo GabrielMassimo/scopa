@@ -25,7 +25,7 @@ export class Espresso {
   private stir = 0
   private u = { tCup: { value: null as THREE.Texture | null }, uCoffee: { value: new THREE.Vector4(...I.kaffee) }, uTime: { value: 0 }, uStir: { value: 0 }, uLevel: { value: 1 } }
   constructor(stage: Stage) {
-    const cup = picture(stage.renderer, 'espresso.webp'), spoon = picture(stage.renderer, 'espresso-loeffel.webp')
+    const cup = picture(stage.renderer, 'espresso.webp', { must: true }), spoon = picture(stage.renderer, 'espresso-loeffel.webp')
     this.ready = Promise.all([cup.ready, spoon.ready]); this.u.tCup.value = cup.tex
     const mix = { transparent: true, depthWrite: false } as const, flat = new THREE.PlaneGeometry(1, 1); flat.rotateX(-Math.PI / 2)
     const shade = new THREE.Mesh(flat, new THREE.ShaderMaterial({ ...mix, uniforms: { uLevel: this.u.uLevel }, vertexShader: FLAT, fragmentShader: `uniform float uLevel; varying vec2 vUv;

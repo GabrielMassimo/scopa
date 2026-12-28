@@ -5,6 +5,7 @@ import { hasServer } from '../net/address.ts'
 import { loadTable } from '../net/remote.ts'
 import { airmail, crest, label } from './art.ts'
 import { h, sound, svg } from './dom.ts'
+import { placeCard } from './place.ts'
 import { wordmark } from './print/animals.ts'
 import { flap, matches, reprint, striker, tearOff, thing, underline, type Print, type ThingOptions } from './print/things.ts'
 import type { SettingsAccess } from './settings.ts'
@@ -30,7 +31,8 @@ export class Menu {
   private host: HTMLElement
   private a: SettingsAccess
   private open: { rules(): void; settings(): void; about(): void }
-  constructor(host: HTMLElement, a: SettingsAccess, open: Menu['open']) { this.host = host; this.a = a; this.open = open }
+  private card: HTMLElement
+  constructor(host: HTMLElement, a: SettingsAccess, open: Menu['open']) { this.host = host; this.a = a; this.open = open; this.card = placeCard(host, a) }
 
   ask(o: { resume: boolean; stats: Stats }): Promise<'neu' | 'weiter' | 'zuzweit'> {
     return new Promise((ok) => {
@@ -82,7 +84,7 @@ export class Menu {
       }
       choose(level, false)
 
-      this.el.replaceChildren(h('div', { class: 'auslage' }, pack,
+      this.el.replaceChildren(h('div', { class: 'auslage' }, h('div', { class: 'oben' }, pack, this.card),
         h('fieldset', { class: 'gegner' }, h('legend', { class: 'nurvorlesen' }, saved ? 'Gegner für eine neue Partie' : 'Gegner'), ...boxes), saying,
         h('div', { class: 'haupt' }, main, extra),
         h('div', { class: 'unten' }, letter, h('nav', { class: 'verweise', 'aria-label': 'Mehr' }, ...([['Regeln', this.open.rules], ['Einstellungen', this.open.settings], ['Über', this.open.about]] as const)

@@ -41,6 +41,8 @@
 .hinweis { position: absolute; color: var(--tusche); font: 400 26px/1.02 var(--lettern); letter-spacing: 0.012em; text-align: center; animation: herein 0.18s ease-out; }
 .hinweis .schrift { display: block; }
 .hinweis[data-art='gemalt'] { rotate: -1.2deg; }
+/* Am Hafen laufen dunkle Fugen durch den Tisch: heller Rand wie im Menü */
+:root[data-ort='porto'] .hinweis[data-art='gemalt'] .schrift { -webkit-text-stroke: 4.5px #9ac7b9; paint-order: stroke fill; }
 .satzteil { display: inline-block; } .schrift .strich { width: 0; height: 0; }
 .papier-streifen { display: inline-block; --hub-x: 2px; --hub-y: 3px; padding: 6px 17px 7px; font: 400 23px/1.05 var(--lettern); letter-spacing: 0.012em; text-align: center; }
 .hinweis[data-spaet] { animation: herein 0.3s ease 8s backwards; }

@@ -10,8 +10,10 @@ import type { GuestId } from '../stage/salon/pictures.ts'
 import { prepareFrames } from '../fx/lay/frame.ts'
 import { warm } from '../fx/lay/kit.ts'
 import { prepareScopa } from '../fx/scopa.ts'
+import { showKit } from '../fx/scopa/kit.ts'
 import { prepareSettebello } from '../fx/settebello.ts'
 import { kitOf } from '../fx/settebello/kit.ts'
+import type { PlaceId } from '../stage/places.ts'
 import { Stage } from '../stage/stage.ts'
 import { createWorld } from '../stage/world.ts'
 import { Labels } from '../ui/labels.ts'
@@ -23,7 +25,7 @@ const done = { room: 0, cards: 0, effects: 0, memory: 0 }
 let show: (part: number) => void = () => {}
 const report = (k: keyof typeof done, v: number) => { done[k] = v; show(0.05 + 0.2 * done.room + 0.3 * done.cards + 0.22 * done.effects + 0.2 * done.memory) }
 /** Baut Bühne, Welt, Karten und Klang zusammen. Gemeinsam für Spiel und Labor. */
-export async function setup(host: HTMLElement, level: QualityLevel, onProgress?: (part: number) => void): Promise<Fx> {
+export async function setup(host: HTMLElement, level: QualityLevel, place: PlaceId, onProgress?: (part: number) => void): Promise<Fx> {
   const canvas = document.createElement('canvas'); canvas.className = 'stage'; host.prepend(canvas)
   const stage = new Stage(canvas, level)
   // Erst die Kartenbilder anfordern, dann den Raum bauen: So lädt das Handy, während es rechnet
@@ -31,9 +33,9 @@ export async function setup(host: HTMLElement, level: QualityLevel, onProgress?:
   const tex = loadCardTextures(stage.renderer, level === 'high', (p) => report('cards', p))
   report('room', 0); await breathe()
   let parts = 0
-  const world = await createWorld(stage, () => { report('room', (++parts / 4) * 0.85); return breathe() })
-  prepareLetters(); await world.ready; report('room', 1); await breathe()
-  stage.scene.add(world.group); stage.scene.environment = world.environment
+  const world = await createWorld(stage, place, () => { report('room', (++parts / 4) * 0.85); return breathe() })
+  prepareLetters(); report('room', 1); await breathe()
+  stage.scene.add(world.group)
   const cards = makeCards(tex, stage.clock), layout = new Layout()
   for (const c of cards) { c.root.position.set(0, -20, 0); stage.scene.add(c.root) }
   stage.clock.onTick((dt, t) => world.update(dt, t))
@@ -48,13 +50,34 @@ export async function setup(host: HTMLElement, level: QualityLevel, onProgress?:
   }
   // Bebt der Tisch, klirrt die Tasse
   const audio = createAudio(), jolt = world.jolt.bind(world)
+  audio.setPlace(world.place); mark(world.place)
   world.jolt = (at, power) => { jolt(at, power); if (power >= 0.3) audio.play('cupRattle', { gain: 0.35 + 0.75 * Math.min(1, power), pan: -0.55, delay: 0.03 }) }
   return { stage, clock: stage.clock, cards, tex, layout, audio, world, labels: new Labels(stage, host), light }
 }
+/** Für die Farben der Schrift, die auf dem Tisch steht (css/hud.css) */
+const mark = (place: PlaceId) => { document.documentElement.dataset.ort = place }
+/** Wechselt den Ort. Bilder, Programme und Effekte kommen beim ersten Mal nach, erst danach ruft `now` den Umbau. `now` bekommt die Funktion, die ihn von einem Bild zum nächsten ausführt */
+export async function travel(fx: Fx, place: PlaceId, now: (swap: () => void) => Promise<void> | void) {
+  const { world, stage } = fx, { renderer, scene, rig, post } = stage
+  if (!visited.has(place)) {
+    const things = await world.fetch(place), group = new THREE.Group(), homes = things.map((t) => t.parent)
+    if (homes.every((h) => !h)) {
+      group.add(...things)
+      const old = renderer.getRenderTarget(); renderer.setRenderTarget(post.target)
+      const ready = renderer.compileAsync(group, rig.camera, scene); renderer.setRenderTarget(old)
+      await ready; group.remove(...things)
+    }
+    for (const f of [prepareScopa, prepareSettebello]) { f(fx, place); await breathe() }
+    visited.add(place)
+  }
+  await now(() => { world.show(place); showKit(place); fx.audio.setPlace(place); mark(place) })
+}
+const visited = new Set<PlaceId>()
 /** Programme und Bauteile aller Effekte vorab anlegen, damit später nichts ruckelt */
 export async function warmUp(fx: Fx, first: GuestId = 'turi') {
   if (!fx.world.guest.id) { await fx.world.guest.load(first); fx.world.guest.seat(first) }
   const { renderer, scene, rig, post } = fx.stage
+  visited.add(fx.world.place)
   const steps = [prepareFrames, warm, prepareSettebello, prepareScopa, prepareCount]
   for (const [i, f] of steps.entries()) { f(fx); report('effects', (i + 1) / (steps.length + 1)); await breathe() }
   // Mit gesetztem Zielbild, sonst passt der Farbraum nicht und three übersetzt beim ersten Bild alles noch einmal

@@ -46,23 +46,27 @@ const material = () => (mat ??= new THREE.ShaderMaterial({
 export const warmFireworks = () => new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material())
 
 export class Fireworks {
-  private mesh: THREE.Mesh
+  /** Nur im Café. Wo der Himmel offen ist, malt der Ort seine Raketen selbst (world.rocket) */
+  private mesh: THREE.Mesh | null = null
   private fx: Fx
   private next = 0
   constructor(fx: Fx) {
-    this.fx = fx; const m = material(), glass = picture(fx.stage.renderer, 'scheiben.png', { data: true }); m.uniforms.tGlass!.value = glass.tex
+    this.fx = fx; if (fx.world.rocket) return
+    const m = material(), glass = picture(fx.stage.renderer, 'scheiben.png', { data: true }); m.uniforms.tGlass!.value = glass.tex
     for (const s of m.uniforms.uShot!.value as THREE.Vector4[]) s.z = 9
     this.mesh = new THREE.Mesh(sheet(G.x, G.y, G.w, G.h), m); this.mesh.frustumCulled = false; this.mesh.renderOrder = -900
     fx.world.guest.mesh.parent!.add(this.mesh)
   }
   /** Rakete steigt eine halbe Sekunde und springt bei (x, y) im Bildraum auf. Das Versprechen erfüllt sich beim Knall. */
   async shoot(x: number, y: number, size: number, color: THREE.ColorRepresentation, tip: THREE.ColorRepresentation) {
-    const i = this.next++ % N, u = (this.mesh.material as THREE.ShaderMaterial).uniforms, s = (u.uShot!.value as THREE.Vector4[])[i]!, { clock, audio } = this.fx, own = Symbol('rakete')
+    const { clock, audio, world } = this.fx, own = Symbol('rakete')
+    if (!this.mesh) { audio.play('whoosh', { gain: 0.3, rate: 1.7, pan: (x - 512) / 900 }); await world.rocket?.(x, y, size, color, tip); audio.play('stamp', { gain: 0.45, rate: 0.6 + size * 0.1, pan: (x - 512) / 900 }); return }
+    const i = this.next++ % N, u = (this.mesh.material as THREE.ShaderMaterial).uniforms, s = (u.uShot!.value as THREE.Vector4[])[i]!
     ;(u.uColor!.value as THREE.Color[])[i]!.set(color); (u.uTip!.value as THREE.Color[])[i]!.set(tip); s.set(x, y, -0.5, size)
     audio.play('whoosh', { gain: 0.3, rate: 1.7, pan: 0.4 })
     await clock.tween(0.5, (t) => { s.z = -0.5 * (1 - t) - 1e-3 }, undefined, { owner: own })
     audio.play('stamp', { gain: 0.45, rate: 0.6 + size * 0.1, pan: 0.4 })
     void clock.tween(1.5, (t) => { if (s.x === x && s.y === y) s.z = t * 1.5 }).then(() => { if (s.x === x && s.y === y) s.z = 9 })
   }
-  dispose() { const m = this.mesh.material as THREE.ShaderMaterial; (m.uniforms.tGlass!.value as THREE.Texture | null)?.dispose(); m.uniforms.tGlass!.value = null; this.mesh.removeFromParent(); this.mesh.geometry.dispose() }
+  dispose() { if (!this.mesh) return; const m = this.mesh.material as THREE.ShaderMaterial; (m.uniforms.tGlass!.value as THREE.Texture | null)?.dispose(); m.uniforms.tGlass!.value = null; this.mesh.removeFromParent(); this.mesh.geometry.dispose() }
 }

@@ -12,12 +12,12 @@ beforeEach(() => store.clear())
 describe('Gespeichertes', () => {
   const match = newMatch(DEFAULT_RULES, makeRandom(1)).match
   it('kommt unverändert zurück', () => {
-    const s = { ...DEFAULTS, level: 'schwer' as const, speed: 1.9 as const, music: 0, rules: { ...DEFAULT_RULES, target: 21 as const, napola: true } }
+    const s = { ...DEFAULTS, place: 'porto' as const, level: 'schwer' as const, speed: 1.9 as const, music: 0, rules: { ...DEFAULT_RULES, target: 21 as const, napola: true } }
     saveSettings(s); expect(loadSettings()).toEqual(s)
     saveGame({ v: 1, level: 'leicht', match }); expect(loadGame()).toEqual({ v: 1, level: 'leicht', match })
   })
   it('ersetzt unbekannte Einstellungen durch die Vorgaben', () => {
-    put('scopa-einstellungen', { level: 'gott', quality: 'ultra', speed: 7, fx: 'laut', music: 3, rules: { target: 5, napola: 'ja' } })
+    put('scopa-einstellungen', { place: 'mond', level: 'gott', quality: 'ultra', speed: 7, fx: 'laut', music: 3, rules: { target: 5, napola: 'ja' } })
     expect(loadSettings()).toEqual(DEFAULTS)
     for (const v of ['quatsch', 4, [], null]) { put('scopa-einstellungen', v); expect(loadSettings()).toEqual(DEFAULTS) }
   })

@@ -79,6 +79,8 @@ export class Stage {
     // Ändert die Notbremse nur die Schärfe, bleibt die Kamera in Ruhe
     if (w !== oldW || h !== oldH) for (const f of this.resizers) f(w, h)
   }
+  /** Gleich neu zeichnen, auch in der Pause */
+  redraw() { this.due = true }
   /** Ein Bild. Im Labor mit festem Schritt aufgerufen. */
   step(real: number, draw = true) {
     this.clock.advance(real)

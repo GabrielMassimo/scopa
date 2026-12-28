@@ -167,14 +167,14 @@ export class Ribbon {
 }
 
 /** Zackenstern aus dem Comic: Tusche, Rot, Creme. Radius 1. */
-export function star(front = false): THREE.Group {
+export function star(front = false, colors: readonly [string, string, string] = [INK, RED, CREAM]): THREE.Group {
   const g = new THREE.Group()
   starGeo ??= [1, 0.88, 0.6].map((k, j) => {
     const s = new THREE.Shape(), n = 13
     for (let i = 0; i < n * 2; i++) { const a = (i / n) * Math.PI, r = k * (i & 1 ? 0.56 - 0.05 * j : 0.8 + 0.2 * Math.abs(Math.sin(i * 2.7))); s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r) }
     return new THREE.ShapeGeometry(s)
   })
-  for (const [i, c] of [INK, RED, CREAM].entries()) { const m = new THREE.Mesh(starGeo[i]!, front ? paint(c, {}, `flach-${c}`) : paint(c, { flat: true }, `strahl-${c}`)); m.position.z = i * 0.02; if (!front) m.renderOrder = -690 + i; g.add(m) }
+  for (const [i, c] of colors.entries()) { const m = new THREE.Mesh(starGeo[i]!, front ? paint(c, {}, `flach-${c}`) : paint(c, { flat: true }, `strahl-${c}`)); m.position.z = i * 0.02; if (!front) m.renderOrder = -690 + i; g.add(m) }
   return g
 }
 let starGeo: THREE.BufferGeometry[] | null = null

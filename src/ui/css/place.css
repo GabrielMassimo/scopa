@@ -1,0 +1,31 @@
+/* Der Ort (src/ui/place.ts): Ansichtskarte im Menü und das Blatt mit den großen Karten. Eine Karte ist für 160 x 226 gezeichnet, --k ist ihr Maß */
+.postkarte { display: block; flex: none; width: calc(160 * var(--k)); height: calc(226 * var(--k)); }
+.postkarte b { position: absolute; left: calc(11 * var(--k)); bottom: calc(9 * var(--k)); font: 400 calc(28 * var(--k))/1 var(--schild); padding-top: 0.08em; white-space: nowrap; }
+/* Um den Büttenrand läuft der Fokus rund, sonst franst er aus */
+.postkarte .fokus { stroke-linejoin: round; } .postkarte .fokus path:first-child { stroke-width: 11.5px; } .postkarte .fokus path + path { stroke-width: 6.5px; }
+/* Im Menü liegt sie auf der offenen Lasche der Kartenschachtel. Der Name steht dort mittig und wird nie kleiner als lesbar */
+.start .postkarte { position: absolute; left: calc(234 * var(--p)); top: calc(-1 * var(--p)); --dreh: 4.6deg; --hub-x: calc(3 * var(--e)); --hub-y: calc(4 * var(--e)); }
+.start .postkarte b { left: 0; right: 0; bottom: calc(4.5 * var(--k)); font-size: max(16px, calc(32 * var(--k))); text-align: center; }
+
+/* ---------- Wo wird gespielt? ---------- */
+.ortwahl { --k: min(var(--hoechstens), 100cqw / 336); --hoechstens: 1.04px; } .ortwahl .blatt-lage { max-width: 24.5em; rotate: -0.8deg; } .ortwahl .blatt-kopf h2 { font-size: 2.4em; white-space: nowrap; } .ortwahl .blatt-kopf { padding-bottom: 3px; }
+.ortwahl .blatt-inhalt { container-type: inline-size; padding: 13px var(--rand) 14px; }
+.orte { display: flex; flex-wrap: wrap; justify-content: space-evenly; gap: 16px calc(12 * var(--k)); }
+.ort { position: relative; display: grid; justify-items: center; align-content: start; gap: 12px; width: max(160 * var(--k), 118px); cursor: pointer; }
+.ort small { font: 700 max(15px, calc(15.5 * var(--k)))/1.12 var(--klein); text-align: center; text-wrap: balance; } .ort small span { display: block; }
+.ort .postkarte { --dreh: -1.8deg; transition: translate 0.12s ease-out, scale 0.18s ease-out; } .ort + .ort .postkarte { --dreh: 1.6deg; }
+/* Die gewählte liegt obenauf: angehoben, frankiert, der Name mit dem Rotstift umkringelt */
+.ort:has(> :checked) .postkarte { z-index: 2; scale: 1.035; --hub-x: 5px; --hub-y: 7px; } .ort:not(:has(> :checked)) .postkarte { scale: 0.96; --flach: 0.6; }
+.ort > :checked ~ .postkarte .kringel path { stroke-dashoffset: 0; visibility: visible; transition: stroke-dashoffset 0.34s cubic-bezier(0.45, 0.05, 0.35, 1); }
+.marke-klebt { transform-box: fill-box; transform-origin: 50% 50%; animation: ankleben 0.2s cubic-bezier(0.3, 0, 0.6, 1) backwards; } @keyframes ankleben { from { opacity: 0; transform: translate(5px, -9px) rotate(9deg) scale(1.35); } }
+@media (hover: hover) { .ort:hover .postkarte { --flach: 1.2; translate: 0 -2px; } }
+.ort:active .postkarte { --flach: 0.2; translate: 2px 3px; }
+.ort:has(> :focus-visible) .fokus { display: inline; }
+@media (max-width: 385px) { .ortwahl .blatt-kopf h2 { font-size: 2.05em; } }
+@media (min-width: 700px) and (min-height: 700px) { .ortwahl { --hoechstens: 1.22px; } .ortwahl .blatt-lage { max-width: 28.5em; } .ortwahl .blatt-kopf h2 { font-size: 2.5em; } }
+@media (min-width: 1600px) and (min-height: 860px) { .ortwahl { --hoechstens: 1.5px; } }
+/* Telefon quer: ein schmales Blatt rechts unten, damit man links und oben sieht, wo man landet */
+@media (min-aspect-ratio: 1/1) and (max-height: 500px) {
+  .ortwahl { --rand: 16px; --k: min(0.76px, (100dvh - var(--u) - 207px) / 226); } .ortwahl.blatt { align-items: flex-end; } .ortwahl .blatt-lage { width: auto; max-width: none; } .ortwahl .blatt-papier { flex: none; width: calc(max(320 * var(--k), 236px) + 52px); padding-top: 12px; }
+  .ortwahl .blatt-kopf { padding-bottom: 0; } .ortwahl .blatt-kopf h2 { font-size: 1.7em; } .ort { gap: 10px; } .ort small { line-height: 1.02; } .blatt.ortwahl .blatt-abriss { width: auto; }
+}

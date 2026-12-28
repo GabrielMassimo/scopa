@@ -3,6 +3,7 @@ import { setup, warmUp } from '../src/app/setup.ts'
 import { Director } from '../src/app/director.ts'
 import { Input } from '../src/app/input.ts'
 import { seedRnd, type QualityLevel } from '../src/core/util.ts'
+import type { PlaceId } from '../src/stage/places.ts'
 import { cardId, DEFAULT_RULES, type CardId, type GameEvent, type HandScore, type Player } from '../src/game/types.ts'
 import { countShow } from '../src/count/show.ts'
 import { finale } from '../src/fx/finale.ts'
@@ -12,7 +13,7 @@ import { Vector3 } from 'three'
 const q = new URLSearchParams(location.search), get = (k: string, d: string) => q.get(k) ?? d
 const o = (r: number) => cardId('ori', r as 1), c = (r: number) => cardId('coppe', r as 1), s = (r: number) => cardId('spade', r as 1), b = (r: number) => cardId('bastoni', r as 1)
 
-const fx = await setup(document.getElementById('app')!, get('q', 'high') as QualityLevel)
+const fx = await setup(document.getElementById('app')!, get('q', 'high') as QualityLevel, get('ort', 'caffe') as PlaceId)
 const dir = new Director(fx)
 const gast = get('gast', 'turi') as 'nino' | 'rosalia' | 'turi'
 await fx.world.guest.load(gast, true); fx.world.guest.seat(gast)

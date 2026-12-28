@@ -13,7 +13,7 @@ const invite = hasServer ? takeInvite() : null, table = loadTable(), way = !hasS
 if (hasServer) navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'einladung?') e.ports[0]?.postMessage(true) }); navigator.serviceWorker?.startMessages()
 const host = document.getElementById('app')!, settings = loadSettings(), ui = createUi(host, settings)
 ui.loading(0)
-const fx = await setup(host, settings.quality === 'auto' ? autoQuality() : settings.quality, ui.loading)
+const fx = await setup(host, settings.quality === 'auto' ? autoQuality() : settings.quality, settings.place, ui.loading)
 await warmUp(fx, GUEST[settings.level])
 ui.loading(1)
 addEventListener('ui-ton', (e) => fx.audio.play((e as CustomEvent<'uiTap' | 'uiOpen'>).detail))

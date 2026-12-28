@@ -65,13 +65,14 @@ export function paint(light: THREE.ColorRepresentation, o: PaintOptions = {}, na
 /** Tuschekontur: aufgeblasenes, umgestülptes Netz */
 export const ink = (width: number) => paint(INK, { hull: width }, `tusche-${width}`)
 
-export type LetterStyle = 'creme' | 'rot'
+/** `meer`: Creme mit blauem Schatten, für den Hafen */
+export type LetterStyle = 'creme' | 'rot' | 'meer'
 /** Letter in einem Zug: Vorderseite, Tiefe in zwei Tönen, Kontur (Merkmal aPart im Netz) */
 export function letterPaint(style: LetterStyle): THREE.ShaderMaterial {
   const old = made.get(`letter-${style}`); if (old) return old
-  const creme = style === 'creme', m = new THREE.ShaderMaterial({
+  const creme = style !== 'rot', sea = style === 'meer', m = new THREE.ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, fog: false, defines: { PARTS: '' },
-    uniforms: { uLight: col(creme ? CREAM : '#D4260F'), uDark: col(CREAM), uSide: col(creme ? RED : CREAM), uDeep: col(creme ? '#A3170A' : '#E3BE8A'), uInk: col(INK), uCut: { value: 0.0 }, uHull: { value: 0 }, uTone: { value: 1.12 }, uFade: { value: 1 } },
+    uniforms: { uLight: col(creme ? CREAM : '#D4260F'), uDark: col(CREAM), uSide: col(sea ? '#1D5F8C' : creme ? RED : CREAM), uDeep: col(sea ? '#143F63' : creme ? '#A3170A' : '#E3BE8A'), uInk: col(sea ? '#0E1A2B' : INK), uCut: { value: 0.0 }, uHull: { value: 0 }, uTone: { value: 1.12 }, uFade: { value: 1 } },
   })
   made.set(`letter-${style}`, m)
   return m

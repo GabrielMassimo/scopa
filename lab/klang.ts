@@ -1,11 +1,16 @@
 // Labor: jeden Klang und jede Stimmung anhören. `window.klang` misst dieselben Klänge ohne Lautsprecher.
 import { type Mood, type SoundName, createAudio } from '../src/audio/audio.ts'
 import { type F, SR, copy, filter, loudness, peakOf, toDb } from '../src/audio/dsp.ts'
-import { type Cue, bufferFor, renderCues, renderMusic } from '../src/audio/offline.ts'
-import { NAMES, RECIPES } from '../src/audio/recipes.ts'
+import { idFor, recipeFor } from '../src/audio/keys.ts'
+import { type Cue, type Plan, bufferFor, renderCues, renderMusic } from '../src/audio/offline.ts'
+import { NAMES } from '../src/audio/recipes.ts'
+import { PLACES, type PlaceId } from '../src/stage/places.ts'
 
 const audio = createAudio()
 const $ = (id: string) => document.getElementById(id)!
+/** Ort, der gerade zu hören ist und angezeigt wird, auch über die Adresse: ?ort=porto */
+let place: PlaceId = PLACES.find((p) => p === new URLSearchParams(location.search).get('ort')) ?? 'caffe'
+audio.setPlace(place)
 const button = (label: string, tap: () => void) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { void audio.unlock(); tap() }; return b }
 
 const GROUPS: [string, SoundName[]][] = [
@@ -23,6 +28,10 @@ for (const [title, names] of GROUPS) {
   h.textContent = title; row.className = 'row'
   for (const n of names) row.append(button(n, () => { audio.play(n); void show(n) }))
   $('sounds').append(h, row)
+}
+for (const p of PLACES) {
+  const b = button({ caffe: 'Café', porto: 'Hafen von Palermo' }[p], () => { place = p; audio.setPlace(p); mark() }), mark = () => { for (const c of $('places').children) c.setAttribute('aria-pressed', String(c === b)) }
+  $('places').append(b); if (p === place) mark()
 }
 const MOODS: Mood[] = ['aus', 'menue', 'tisch', 'spannung', 'finale']
 for (const m of MOODS) {
@@ -45,7 +54,7 @@ $('scenes').append(
 const SETTLE = 0.6
 const channels = (b: AudioBuffer, skip = SETTLE): F[] => [0, 1].map((c) => b.getChannelData(c).slice(Math.round(skip * SR)))
 const LENGTH: Partial<Record<SoundName, number>> = { scopaHit: 6, settebelloHit: 6.5, eruption: 6.5, winFanfare: 7.2, loseCadence: 5.5 }
-const single = (name: SoundName, variant = 0) => renderCues([{ name, variant, at: SETTLE + 0.02 }], SETTLE + (LENGTH[name] ?? 4.5))
+const single = (name: SoundName, variant = 0, at: PlaceId = place) => renderCues([{ name, variant, place: at, at: SETTLE + 0.02 }], SETTLE + (LENGTH[name] ?? 4.5))
 
 export function fft(re: Float64Array, im: Float64Array) {
   const n = re.length
@@ -98,18 +107,18 @@ function draw(canvas: HTMLCanvasElement, ch: F[], label = '') {
 async function show(name: SoundName) {
   const ch = channels(await single(name)), k = figures(ch)
   draw($('view') as HTMLCanvasElement, ch, name)
-  $('info').textContent = `${name}: Lautheit ${k.loud} dB, Spitze ${k.peakDb} dB, ${k.seconds} s, Schwerpunkt ${k.centroid} Hz`
+  $('info').textContent = `${idFor(name, place)}: Lautheit ${k.loud} dB, Spitze ${k.peakDb} dB, ${k.seconds} s, Schwerpunkt ${k.centroid} Hz`
 }
 
 const klang = {
   NAMES, audio,
-  variants: (n: SoundName) => RECIPES[n].variants ?? 1,
-  level: (n: SoundName) => RECIPES[n].level,
-  measure: async (n: SoundName, v = 0) => figures(channels(await single(n, v))),
+  variants: (n: SoundName, p: PlaceId = place) => recipeFor(n, p).variants ?? 1,
+  level: (n: SoundName, p: PlaceId = place) => recipeFor(n, p).level,
+  measure: async (n: SoundName, v = 0, p: PlaceId = place) => figures(channels(await single(n, v, p))),
   measureCues: async (cues: Cue[], sec: number, mood: Mood = 'aus') => figures(channels(await renderCues(cues.map((c) => ({ ...c, at: (c.at ?? 0) + SETTLE })), sec + SETTLE, mood))),
   /** Ränder des Rohklangs: erster und letzter Wert, größter Schritt in den ersten 0,2 ms gegen den größten überhaupt */
-  edges(n: SoundName, v = 0) {
-    const b = bufferFor(`${n}#${v}`), out = { first: 0, last: 0, open: 0, whole: 0 }
+  edges(n: SoundName, v = 0, p: PlaceId = place) {
+    const b = bufferFor(`${idFor(n, p)}#${v}`), out = { first: 0, last: 0, open: 0, whole: 0 }
     for (let c = 0; c < b.numberOfChannels; c++) {
       const x = b.getChannelData(c), p = Math.max(0.001, peakOf(x))
       out.first = Math.max(out.first, Math.abs(x[0]!) / p); out.last = Math.max(out.last, Math.abs(x[x.length - 1]!) / p)
@@ -117,14 +126,15 @@ const klang = {
     }
     return out
   },
-  /** Musik messen: Gesamtwerte und Lautheit je Sekunde */
-  async measureMusic(plan: [number, Mood][], sec: number) {
+  raw: (plan: Plan, sec: number) => renderMusic(plan, sec),
+  /** Musik messen: Gesamtwerte und Lautheit je Sekunde. Ein Schritt im Plan ist [Zeit, Stimmung, Ort] */
+  async measureMusic(plan: Plan, sec: number) {
     const ch = channels(await renderMusic(plan, sec), 0), line: number[] = []
     for (let s = 0; s + 1 <= sec; s++) line.push(Math.round(loudness(ch.map((c) => c.slice(s * SR, (s + 1) * SR)) as F[], 0.99)))
     return { ...figures(ch), line }
   },
   /** Spektrogramm in die Seite zeichnen (für Bildschirmfotos) */
-  async picture(what: SoundName | { cues: Cue[]; sec: number } | { plan: [number, Mood][]; sec: number }, w = 800, h = 280) {
+  async picture(what: SoundName | { cues: Cue[]; sec: number } | { plan: Plan; sec: number }, w = 800, h = 280) {
     const buffer = typeof what === 'string' ? await single(what) : 'cues' in what ? await renderCues(what.cues.map((c) => ({ ...c, at: (c.at ?? 0) + SETTLE })), what.sec + SETTLE) : await renderMusic(what.plan, what.sec)
     const c = document.createElement('canvas')
     c.width = w; c.height = h; draw(c, channels(buffer), typeof what === 'string' ? what : 'cues' in what ? 'Ablauf' : what.plan.map((p) => p.join(' ')).join(', '))
