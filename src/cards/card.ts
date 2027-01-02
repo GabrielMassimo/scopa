@@ -3,7 +3,7 @@ import type { Clock } from '../core/clock.ts'
 import { type Ease, inOutCubic } from '../core/ease.ts'
 import { lerp } from '../core/util.ts'
 import { suitOf, type CardId } from '../game/types.ts'
-import { CARD_H, CARD_W, makeCardGeometry } from './geometry.ts'
+import { CARD_H, CARD_T, CARD_W, makeCardGeometry } from './geometry.ts'
 import { makeCardMaterials, makeDepthMaterial, makeUniforms, type CardUniforms } from './material.ts'
 import type { CardTextures } from './textures.ts'
 
@@ -14,6 +14,12 @@ const E = new THREE.Euler()
 export function pose(x: number, y: number, z: number, o: { yaw?: number; pitch?: number; roll?: number; faceDown?: boolean; scale?: number } = {}): Pose {
   E.set(o.pitch ?? 0, o.yaw ?? 0, (o.roll ?? 0) + (o.faceDown ? Math.PI : 0), 'YXZ')
   return { pos: new THREE.Vector3(x, y, z), quat: new THREE.Quaternion().setFromEuler(E), scale: o.scale ?? 1 }
+}
+
+/** Hebt etwas Kartenförmiges so weit an, dass keine Ecke tiefer als `floor` liegt: Im Taumeln darf nichts durch die Tischplatte stechen */
+export function keepAbove(o: THREE.Object3D, floor = CARD_T) {
+  const q = o.quaternion, s = o.scale.x, low = o.position.y - s * (CARD_W * Math.abs(q.x * q.y + q.w * q.z) + CARD_H * Math.abs(q.y * q.z - q.w * q.x))
+  if (low < floor) o.position.y += floor - low
 }
 
 export interface FlyOptions {

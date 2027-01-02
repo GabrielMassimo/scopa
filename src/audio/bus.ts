@@ -9,6 +9,9 @@ export interface Bus {
   fxRoom: GainNode
   /** Eingang der Musik */
   music: GainNode
+  /** Eingänge für die Musik der großen Momente: hängt am Musikregler, wird aber nie zurückgenommen */
+  parts: GainNode
+  partsRoom: GainNode
   /** Regler */
   duck: GainNode
   musicVolume: GainNode
@@ -44,6 +47,11 @@ function impulseFor(rate: number): AudioBuffer {
   return b
 }
 
+/** Stellung des Musikreglers (0 bis 1) als Verstärkung. Flacher als bei den Effekten: Auf halber Stellung (so wird das Spiel ausgeliefert) trägt die Musik 4,5 dB mehr, ganz oben bleibt es, wie es war */
+export const musicGain = (v: number) => v ** 1.25
+/** Dasselbe für die Musik der großen Momente. Auf halber Stellung so laut wie die Effekte bei ihrer Vorgabe (0,9), darüber steigt sie nur noch wenig, sonst schlüge der Begrenzer zu */
+export const partGain = (v: number) => 0.81 * (2 * v) ** 0.75
+
 export function makeBus(ctx: BaseAudioContext): Bus {
   const gain = (v: number, to?: AudioNode) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g }
   const master = gain(1, ctx.destination)
@@ -63,10 +71,48 @@ export function makeBus(ctx: BaseAudioContext): Bus {
   const musicVolume = gain(1, limit)
   musicVolume.connect(gain(0.3, room))
   const duck = gain(1, musicVolume), music = gain(1, duck)
-  return { fx: gain(1, limit), fxRoom: gain(1, room), music, duck, musicVolume, master }
+  return { fx: gain(1, limit), fxRoom: gain(1, room), music, parts: gain(1, limit), partsRoom: gain(1, room), duck, musicVolume, master }
 }
 /** Gleicht die automatische Anhebung des Begrenzers fast aus (genau wäre 0,7), im Labor gemessen: leise Klänge kommen 1,8 dB lauter heraus als ihr `level` */
 const TRIM = 0.86
+
+/** Nimmt die Musik zurück. Jeder Wunsch gilt für seine eigene Zeit, überlappen sich mehrere, zählt der stärkste. Spiel und Messung (offline.ts) teilen sich diese Rechnung */
+export function makeDuck(bus: Bus) {
+  const g = bus.duck.gain
+  let claims: { from: number; until: number; deep: number; firm: boolean }[] = [], rest = 0
+  const deepest = (live: (c: (typeof claims)[number]) => boolean) => claims.reduce((d, c) => (live(c) ? Math.max(d, c.deep) : d), 0)
+  /** Plant den Regler ab `at` neu, `was` gilt bis dahin */
+  const plan = (at: number, was: number) => {
+    for (const t of [...new Set([at, ...claims.flatMap((c) => [c.from, c.until])])].filter((t) => t >= at).sort((a, b) => a - b)) {
+      const want = deepest((c) => c.from <= t && c.until > t)
+      if (want !== was) g.setTargetAtTime(1 - want, t, want > was ? 0.05 : 0.5)
+      was = want
+    }
+  }
+  /** `firm`: Musik eines großen Moments. Sie darf die übrige immer zum Schweigen bringen, auch wenn deren Einsatz schon bestellt ist */
+  const duck = (amount: number, seconds: number, at: number, firm = false) => {
+    if (at < rest && !firm) return
+    const was = deepest((c) => c.from < at && c.until >= at)
+    claims = claims.filter((c) => c.until > at - 60)
+    claims.push({ from: at, until: at + clamp(Number.isFinite(seconds) ? seconds : 1, 0.05, 30), deep: clamp(Number.isFinite(amount) ? amount : 0), firm })
+    g.cancelScheduledValues(at); plan(at, was)
+  }
+  /** Hebt alles auf: Ab `at` ist die Musik sofort wieder ganz da. Geräusche, die sie vor `until` noch zurücknehmen wollen, kommen zu spät */
+  const lift = (at: number, until = at) => {
+    rest = until; claims = claims.filter((c) => c.from >= until)
+    g.cancelScheduledValues(at); g.setTargetAtTime(1, at, 0.02); plan(until, 0)
+  }
+  /** Die großen Momente sind vorbei. Was Geräusche zurücknehmen, gilt weiter */
+  const release = (at: number) => {
+    rest = at; claims = claims.filter((c) => !c.firm)
+    g.cancelScheduledValues(at)
+    const still = deepest((c) => c.from <= at && c.until > at)
+    // Immer neu setzen: War das Öffnen für später bestellt, ist es mit der Zeile davor gestrichen
+    g.setTargetAtTime(1 - still, at, 0.02)
+    plan(at, still)
+  }
+  return { duck, lift, release }
+}
 
 export interface Voice {
   source: AudioBufferSourceNode
@@ -75,7 +121,7 @@ export interface Voice {
   free: () => void
 }
 /** Startet einen fertigen Klang auf dem Pult */
-export function startVoice(ctx: BaseAudioContext, bus: Bus, buffer: AudioBuffer, at: number, o: { gain: number; rate: number; pan: number; room: number }): Voice {
+export function startVoice(ctx: BaseAudioContext, bus: Bus, buffer: AudioBuffer, at: number, o: { gain: number; rate: number; pan: number; room: number; /** Musik eines großen Moments */ part?: boolean }): Voice {
   const source = ctx.createBufferSource(), amp = ctx.createGain()
   source.buffer = buffer
   source.playbackRate.value = clamp(o.rate, 0.2, 8)
@@ -85,8 +131,8 @@ export function startVoice(ctx: BaseAudioContext, bus: Bus, buffer: AudioBuffer,
   let last: AudioNode = amp
   // Einkanalige Klänge immer über den Panner, damit die Lautheit stimmt
   if (o.pan !== 0 || buffer.numberOfChannels === 1) { const p = ctx.createStereoPanner(); p.pan.value = clamp(o.pan, -1, 1); amp.connect(p); nodes.push(p); last = p }
-  last.connect(bus.fx)
-  if (o.room > 0) { const s = ctx.createGain(); s.gain.value = o.room; last.connect(s).connect(bus.fxRoom); nodes.push(s) }
+  last.connect(o.part ? bus.parts : bus.fx)
+  if (o.room > 0) { const s = ctx.createGain(); s.gain.value = o.room; last.connect(s).connect(o.part ? bus.partsRoom : bus.fxRoom); nodes.push(s) }
   source.start(at)
   return { source, amp, free: () => { for (const n of nodes) n.disconnect() } }
 }

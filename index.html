@@ -17,13 +17,15 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Scopa" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- Schwarze Statusleiste statt durchsichtiger: Mit der durchsichtigen lässt das iPhone unten einen gleich hohen Streifen frei. Gilt ab dem nächsten Ablegen auf dem Homescreen -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="format-detection" content="telephone=no" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <style>
       /* Nur das Laden: steht sofort da, noch bevor das Spiel geholt ist. --voll geht von 0 bis 1, so weit ist das Zündholz abgebrannt */
       html, body { margin: 0; height: 100%; background: #160a05; }
+      html[data-luecke], html[data-luecke] body { height: 100vh; background: none; } html[data-luecke] { background: var(--rand, #160a05); }
       #laden { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 26px; background: #160a05; color: #fbf1da; transition: opacity 0.7s ease 0.3s, visibility 0s linear 1s; }
       #laden[data-fertig] { opacity: 0; visibility: hidden; }
       #laden svg { display: block; width: min(76vw, 70vh, 340px); height: auto; overflow: visible; }
@@ -58,6 +60,22 @@
       <noscript><p>Für Scopa muss JavaScript eingeschaltet sein.</p></noscript>
     </div>
     <script>
+      // Homescreen-App mit durchsichtiger Statusleiste (vor dieser Fassung abgelegt): Die Seite ist um deren Höhe zu kurz. Ist die Wurzel so hoch wie der Bildschirm, wächst sie auf manchen iPhones nach.
+      // Zu erkennen nur hochkant, am sicheren Rand oben. Mit schwarzer Leiste fehlt höchstens quer etwas, und zwar oben (WebKit 336512): Dort muss es dunkel bleiben.
+      // Die Farbe vom letzten Mal (src/app/rim.ts) gilt schon beim Laden, denn manche iPhones merken sich für den Streifen die erste
+      ;(function () {
+        if (!navigator.standalone) return
+        var root = document.documentElement, top = document.createElement('div')
+        top.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;width:0;height:env(safe-area-inset-top,0px)'; document.body.append(top)
+        var check = function () {
+          var tall = innerHeight > innerWidth, short = (tall ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) - innerHeight, clear = top.offsetHeight > 20, color = null
+          try { color = localStorage.getItem('scopa-rand') } catch (e) { /* gesperrt */ }
+          if (short <= 20 || short >= 100 || !(tall ? clear : color) || root.hasAttribute('data-luecke')) return
+          root.setAttribute('data-luecke', ''); if (color && !root.style.getPropertyValue('--rand')) { root.style.setProperty('--rand-zeit', '0s'); root.style.setProperty('--rand', color) }
+        }
+        // Den sicheren Rand kennt das iPhone manchmal erst einen Moment später, dann wächst `top`
+        check(); addEventListener('resize', check); addEventListener('pageshow', check); if (window.ResizeObserver) new ResizeObserver(check).observe(top)
+      })()
       // Geht beim Laden etwas schief, steht hier ein Satz statt eines ewig brennenden Zündholzes
       ;(function () {
         var el = document.getElementById('laden'), say = function () {

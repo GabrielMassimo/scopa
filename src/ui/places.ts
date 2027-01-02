@@ -1,6 +1,7 @@
 // Wo die 3D-Dinge auf dem Schirm liegen, damit sich Papier und Schrift daneben legen statt darüber.
 // Gerechnet wird mit denselben Formeln wie im Spiel (Layout, framing), nur wenn sich Bildgröße oder Karten ändern.
 import * as THREE from 'three'
+import { handLift } from '../app/rim.ts'
 import type { Pose } from '../cards/card.ts'
 import { CARD_H, CARD_W } from '../cards/geometry.ts'
 import { Layout } from '../cards/layout.ts'
@@ -31,7 +32,7 @@ const join = (list: Area[]): Area => ({ l: Math.min(...list.map((a) => a.l)), t:
 /** `lying`: Karten auf dem Tisch, `held`: Handkarten, `picked`: welche davon angehoben ist */
 export function places(w: number, h: number, lying: number, held: number, picked: number | null): Places {
   const f = framing(w / h), cam = new THREE.PerspectiveCamera(f.fov, w / h, 0.8, 90), layout = new Layout()
-  cam.position.copy(f.pos); cam.lookAt(f.look); cam.updateMatrixWorld(); layout.aspect = w / h
+  cam.position.copy(f.pos); cam.lookAt(f.look); cam.updateMatrixWorld(); layout.aspect = w / h; layout.lift = handLift(h)
   const spot = (v: THREE.Vector3): Area => { v.project(cam); const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h; return { l: x, t: y, r: x, b: y } }
   const card = (p: Pose) => join([-1, 1].flatMap((x) => [-1, 1].map((z) => spot(new THREE.Vector3((x * CARD_W * p.scale) / 2, 0, (z * CARD_H * p.scale) / 2).applyQuaternion(p.quat).add(p.pos)))))
   const table = join(layout.table(Array.from({ length: Math.max(1, lying) }, (_, i) => i)).map(card)), hand = Array.from({ length: Math.max(1, held) }, (_, i) => layout.hand(0, Math.max(1, held), i)), lay = join(hand.map(card))

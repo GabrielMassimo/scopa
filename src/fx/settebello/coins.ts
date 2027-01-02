@@ -6,6 +6,7 @@ import { clamp, lerp, smooth } from '../../core/util.ts'
 import { GLOSS } from './coin.ts'
 import { COIN_R, COINS, PLACES } from './places.ts'
 import type { Rings } from './sea.ts'
+import type { View } from './view.ts'
 
 /** Halbe Dicke einer Münze, Halbmesser = 1 */
 export const HALF = 0.15
@@ -16,7 +17,7 @@ const rad = THREE.MathUtils.degToRad
 
 /** Wohin jede Münze nach dem Schlag springt: Winkel um die Karte, Landeplatz auf dem Tisch (Hoch- und Querformat), Reihenfolge der Landung */
 const FALL: { a: number; tall: [number, number]; wide: [number, number]; nth: number }[] = [
-  { a: 146, tall: [-1.55, -0.55], wide: [-3.0, -0.75], nth: 4 }, { a: 36, tall: [1.35, -0.75], wide: [2.9, -0.8], nth: 5 }, { a: 88, tall: [0.15, 0.75], wide: [0.35, 0.55], nth: 6 },
+  { a: 146, tall: [-1.55, -0.55], wide: [-3.0, -0.75], nth: 4 }, { a: 36, tall: [1.35, -0.75], wide: [2.9, -0.8], nth: 5 }, { a: 88, tall: [0.15, -0.7], wide: [0.35, 0.55], nth: 6 },
   { a: 197, tall: [-1.7, 1.15], wide: [-3.7, 0.7], nth: 2 }, { a: 344, tall: [1.6, 0.75], wide: [3.6, 0.45], nth: 3 },
   { a: 248, tall: [-0.85, 2.05], wide: [-1.9, 1.75], nth: 0 }, { a: 296, tall: [0.9, 1.75], wide: [2.1, 1.6], nth: 1 },
 ]
@@ -52,14 +53,15 @@ export class Seven {
 
   /**
    * Münze i in der Karte: `rise` 0..1 hebt sie aus dem Loch, `free` 0..1 trägt sie auf ihre Kreisbahn, `turn` Umdrehungen um die Hochachse der Karte,
-   * `orbit` Winkel der Bahn, `gather` 0..1 fährt alle vor der Karte zu einem Stapel zusammen.
+   * `orbit` Winkel der Bahn, `gather` 0..1 fährt alle vor der Karte zu einem Stapel zusammen, `last` ist der Winkel, bei dem das beginnt.
    */
-  hover(card: CardView, i: number, o: { rise: number; free: number; turn: number; shiver: number; orbit: number; radius: number; gather: number; time: number }) {
+  hover(card: CardView, i: number, o: { rise: number; free: number; turn: number; shiver: number; orbit: number; last: number; radius: number; gather: number; time: number }) {
     const c = this.list[i]!, root = card.root, S = root.scale.x, place = PLACES[i]!, e = inOutSine(clamp(o.free)), g = inQuad(clamp(o.gather))
     if (o.rise <= 0) { c.r = 0; return }
     const r = COIN_R * (1 - 0.06 * e), a = o.orbit + (i / COINS) * TAU, jig = o.shiver * (1 - e)
-    // Bahn: schräger Ring um die Karte, vorn tiefer, hinten höher
-    ring.set(Math.cos(a) * o.radius, Math.sin(a) * o.radius * 0.82, Math.sin(a) * o.radius * 0.62 + 0.05)
+    // Bahn: schräger Ring um die Karte, vorn tiefer, hinten höher. Wer beim Zusammenfahren noch hinten wäre, nimmt den Weg vorn herum und muss so nicht durch die Karte
+    const sin = Math.sin(a), front = sin < 0 && o.last + (i / COINS) * TAU < (Math.floor(a / TAU) + 1) * TAU
+    ring.set(Math.cos(a) * o.radius, sin * o.radius * (front ? -0.6 : 0.82), sin * o.radius * 0.62 + 0.05)
     const lift = CARD_T / 2 + COIN_R * HALF * (0.25 + 0.9 * o.rise) + 0.05 * o.rise + 0.03 * jig * Math.abs(Math.sin(o.time * 43 + i))
     p0.copy(place).applyMatrix4(card.mesh.matrix); p0.y += lift; p1.copy(p0); p1.y += 0.55; p1.x *= 1.5
     c.p.set(0, 0, 0).addScaledVector(p0, (1 - e) ** 2).addScaledVector(p1, 2 * e * (1 - e)).addScaledVector(ring, e * e)
@@ -83,7 +85,8 @@ export class Seven {
       // Im Standbild zeigt jede Münze ihr Gesicht, leicht nach außen gekippt
       axis.copy(up).multiplyScalar(Math.cos(a)).addScaledVector(right, -Math.sin(a)); c.fromQ.setFromUnitVectors(Y, out); basis(c.fromQ, right, out, up); c.fromQ.premultiply(qa.setFromAxisAngle(axis, 0.55))
       c.p.copy(c.from); c.q.copy(c.fromQ)
-      if (!rings) return
+      // Auf dem Marmor rollt sie nach der Landung noch weiter nach außen. Im Hochformat bliebe sie nicht im Bild: Die vorderen landen dafür näher beim Betrachter, neben den Tischkarten
+      if (!rings) { const most = lerp(1.25, 9, wide), off = Math.max(0, Math.abs(c.to.x) - most); c.to.x -= Math.sign(c.to.x) * off; if (c.to.z > 0) c.to.z += 0.9 * off; return }
       c.to.x = lerp(MIDDLE[0], c.to.x, NEAR); c.to.z = lerp(MIDDLE[1], c.to.z, NEAR); skipWay(c)
       let born = landing(i), far = 0
       ;[...SKIPS, [0, 0, 0] as const].forEach(([dur, , wide], n) => { rings.add(c.to.x + heading.x * far, c.to.z + heading.z * far, born, c.r * (2.3 - 0.4 * n)); born += dur; far += wide * this.reach })
@@ -148,6 +151,39 @@ export class Seven {
     this.write()
   }
 }
+/**
+ * Nur im Café: Poliertes Gold unter einer Lampe wirft das Licht zurück. Jede Münze, die sich löst, legt einen scharf begrenzten, länglichen Lichtfleck auf den Marmor.
+ * Er liegt von der Karte aus gesehen hinter seiner Münze, wandert mit ihr, rückt mit jeder Drehung vor und zurück und wird schmal, wenn sie auf der Kante steht.
+ */
+export class Flecks {
+  readonly mesh: THREE.InstancedMesh
+  private view: View | null = null
+  /** Mitte der Karte, im Raum und auf dem Tisch dahinter */
+  private at = v(); private mid = v(); private size = 1
+  constructor(color: string) {
+    const geometry = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
+    // Vervielfacht, was schon da ist: Im Fleck liegt derselbe Marmor, nur beleuchtet. Wo zwei sich treffen, zählt nur der obere, sonst brennt es aus
+    this.mesh = new THREE.InstancedMesh(geometry, new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(color).multiplyScalar(LIT) } }, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor,
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; varying vec2 vP; void main(){ float d = length(vP), a = 1.0 - smoothstep(1.0 - 1.5 * fwidth(d), 1.0, d); if (a <= 0.0) discard; gl_FragColor = vec4(uColor * a, 1.0); }',
+    }), COINS)
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.renderOrder = 1
+  }
+  /** `view`: Einstellung, in der die Karte bei `at` schwebt, `size` ihre Breite */
+  show(scene: THREE.Scene, view: View, at: THREE.Vector3, size: number) { this.view = view; this.at.copy(at); view.behind(at, ON, this.mid); this.size = size; for (let i = 0; i < COINS; i++) this.mesh.setMatrixAt(i, m4.makeScale(0, 0, 0)); scene.add(this.mesh) }
+  hide() { this.mesh.removeFromParent() }
+  /** Fleck der Münze i am Ort `p`: `free` 0..1 seit dem Absprung, `turn` ihre Umdrehungen, `gather` 0..1 läuft alles unter der Karte zusammen */
+  cast(i: number, p: THREE.Vector3, free: number, turn: number, gather: number) {
+    const { view } = this, e = outCubic(clamp(free / 0.6)), face = Math.cos(turn * TAU), slide = Math.sin(turn * TAU); if (!view) return
+    const x = axis.subVectors(p, this.at).dot(view.right), y = axis.dot(view.up), k = lerp(1, 1.62 + 0.22 * slide, e)
+    p0.copy(this.at).addScaledVector(view.right, x * k).addScaledVector(view.up, Math.min(y * k, 0.72 * this.size)); view.behind(p0, ON, p1).lerp(this.mid, inQuad(gather)); p1.y = ON - 0.002 * i
+    const a = Math.atan2(-(p1.z - this.mid.z), p1.x - this.mid.x), r = COIN_R * this.size * e
+    this.mesh.setMatrixAt(i, m4.compose(p1, qa.setFromAxisAngle(Y, a), s3.set(r * 1.75, 1, r * lerp(0.45, 1.15, Math.abs(face))))); this.mesh.instanceMatrix.needsUpdate = true
+  }
+}
+/** Höhe der Flecke, knapp über der Platte und den Karten, die dort liegen. So viel heller wird es darin */
+const ON = 0.04, LIT = 1.3
 /** Richtung, in die eine Münze davonhüpft: von der Tischmitte weg, landet in `heading` */
 const skipWay = (c: Coin) => heading.set(c.to.x - MIDDLE[0], 0, c.to.z - MIDDLE[1]).normalize()
 const m4 = new THREE.Matrix4(), s3 = v(), p0 = v(), p1 = v(), ring = v(), axis = v(), heading = v(), dir = v(), side = v(), qa = q(), qb = q(), qc = q(), mb = new THREE.Matrix4(), zz = v()

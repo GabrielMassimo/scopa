@@ -6,7 +6,7 @@ import { HARBOUR } from '../../stage/porto/spots.ts'
 import type { RoomInfo } from '../../stage/salon/pictures.ts'
 import { bigWeb, type CrackPaint, seams, smallWeb, split } from './cracks.ts'
 import { CLOUD, type Art, type Debris } from './debris.ts'
-import type { Letter, SignPaint } from './letters.ts'
+import { drown, type Exit, type Letter, type SignPaint, topple } from './letters.ts'
 import { CORAL, CREAM, DEEP, FOAM, INK, LAVA, LEMON, NIGHT, OCHRE, PETROL, RED, SEA, SEA_INK, TAU, WOOD } from './paint.ts'
 import { Sea } from './splash.ts'
 import type { StarPaint } from './star.ts'
@@ -18,11 +18,11 @@ export interface Look {
   smoke: Smoke
   star: StarPaint
   sign: SignPaint
-  /** Risse im Tisch. `turn`: 1 = jeder liegt anders, 0 = alle folgen der Maserung */
-  crack: { big: () => THREE.BufferGeometry; small: () => THREE.BufferGeometry; paint: CrackPaint; turn: number }
+  /** Risse im Tisch. `turn`: 1 = jeder liegt anders, 0 = alle folgen der Maserung. `wide`: so viel weiter reicht der große im Breitbild. `flare`: so stark lodert er beim letzten Buchstaben noch einmal auf */
+  crack: { big: () => THREE.BufferGeometry; small: () => THREE.BufferGeometry; paint: CrackPaint; turn: number; wide: number; flare: number }
   art: Art
-  /** Licht, das durch den Tisch läuft */
-  veins: string
+  /** Licht, das beim Schlag durch die Fugen des Tisches läuft. Im Café tragen es die Risse allein */
+  veins?: string
   /** Eigene Bauteile des Orts */
   extra(debris: Debris): Extra
   /** Der Schlag reißt den Tisch auf, `up` liegt knapp darüber */
@@ -31,7 +31,11 @@ export interface Look {
   land(d: Debris, l: Letter, g: THREE.Vector3, last: boolean): void
   /** Nachhall in der Luft */
   after(d: Debris, view: View, wide: number): void
-  /** Buchstabe versinkt */
+  /** Wie die Buchstaben verschwinden */
+  exit: Exit
+  /** Karten im Gedränge dürfen nach hinten ausweichen, bis auf die Platte. Am Hafen steht dort Wasser */
+  recede: boolean
+  /** Buchstabe ist aufgeschlagen oder untergegangen */
   sunk(d: Debris, l: Letter, g: THREE.Vector3): void
   /** Letzte Karte klatscht auf den Stapel */
   stacked(d: Debris, at: THREE.Vector3): void
@@ -41,8 +45,7 @@ const caffe: Look = {
   smoke: { lamps: (info as unknown as RoomInfo).lampen, lift: 60, color: new THREE.Color(0.52, 0.42, 0.34) },
   star: { ink: INK, core: CREAM, loud: RED, side: OCHRE, back: RED },
   sign: { face: CREAM, lit: RED, deep: DEEP, ink: INK, badge: OCHRE },
-  crack: { big: bigWeb, small: smallWeb, paint: { ink: INK, glow: LAVA, core: OCHRE }, turn: 1 },
-  veins: '#ff9a1a',
+  crack: { big: bigWeb, small: smallWeb, paint: { ink: INK, glow: LAVA, core: OCHRE, slabs: new THREE.Color('#F2A65A') }, turn: 1, wide: 1.25, flare: 0.5 },
   extra: NOTHING,
   // Staubwolken, Marmorsplitter, Glutstücke, Ascheflocken
   art: {
@@ -67,7 +70,8 @@ const caffe: Look = {
     if (last) d.emit({ at: g, kind: 'ember', count: 14, area: V(2, 0, 0.3), push: V(0, 4.4, 0), spread: V(2, 1.6, 1), gravity: 3.4, drag: 0.5, size: [0.035, 0.08], life: [0.8, 1.6] })
   },
   after(d, view, wide) { d.emit({ at: view.over(0.5, 0.45, 3), kind: 'ash', count: 30, area: V(lerp(2.2, 5, wide), 1.4, 2), push: V(0.1, -0.55, 0), spread: V(0.25, 0.3, 0.2), size: [0.03, 0.075], life: [1.6, 3], delay: 1.1 }) },
-  sunk(d, l, g) { for (const s of [-1, 1]) d.emit({ at: g.clone().add(V(s * l.half[0] * 0.7, 0, 0)), kind: 'puff', count: 2, area: V(0.2, 0, 0.3), push: V(s * 1.6, 0.4, 0.3), spread: V(0.5, 0.3, 0.9), drag: 4, size: [0.2, 0.36], life: [0.45, 0.7] }) },
+  exit: topple, recede: true,
+  sunk(d, l, g) { for (const s of [-1, 1]) d.emit({ at: g.clone().add(V(s * l.half[0] * 0.7, 0, 0)), kind: 'puff', count: 2, area: V(0.2, 0, 0.3), push: V(s * 1.6, 0.4, 0.3), spread: V(0.5, 0.3, 0.9), drag: 4, size: [0.2, 0.36], life: [0.45, 0.7] }); d.emit({ at: g, kind: 'puff', count: 2, area: V(l.half[0] * 0.4, 0, 0.2), push: V(0, 0.9, 0.5), spread: V(0.5, 0.3, 0.3), drag: 4, size: [0.3, 0.42], life: [0.4, 0.6] }) },
   stacked(d, at) { for (const s of [-1, 1]) d.emit({ at: at.clone().add(V(s * 0.45, 0.05, 0.1)), kind: 'puff', count: 2, push: V(s * 1.8, 0.3, 0.2), spread: V(0.4, 0.2, 0.8), drag: 5, size: [0.12, 0.22], life: [0.35, 0.5] }) },
 }
 
@@ -75,7 +79,7 @@ const porto: Look = {
   smoke: { lamps: HARBOUR.lanterns, lift: 40, color: new THREE.Color(0.42, 0.52, 0.58) },
   star: { ink: SEA_INK, core: FOAM, loud: SEA, side: PETROL, back: CORAL },
   sign: { face: CREAM, lit: PETROL, deep: NIGHT, ink: SEA_INK, badge: LEMON, step: { to: 0.3, lit: CORAL, deep: new THREE.Color('#A83628') } },
-  crack: { big: seams, small: split, paint: { ink: SEA_INK, glow: SEA, core: new THREE.Color('#58D2C6'), edge: WOOD }, turn: 0 },
+  crack: { big: seams, small: split, paint: { ink: SEA_INK, glow: SEA, core: new THREE.Color('#58D2C6'), edge: WOOD }, turn: 0, wide: 1, flare: 0 },
   veins: '#38E0CF',
   extra(debris) { const sea = new Sea(); debris.onBreak = (p, size) => sea.rings.add(p.x, p.z, size * 1.3, 0.3); return sea },
   // Holzsplitter, Wassertropfen, Schaumballen, Luftblasen
@@ -105,6 +109,7 @@ const porto: Look = {
   },
   // Was hochgespritzt ist, kommt als feiner Regen zurück
   after(d, view, wide) { d.emit({ at: view.over(0.5, 0.4, 5.5), kind: 'drop', count: 34, area: V(lerp(2, 5, wide), 0.8, 2.2), push: V(-0.25, -2.4, 0.1), spread: V(0.12, 0.7, 0.1), gravity: 3.5, size: [0.035, 0.07], life: [1.6, 2.4], delay: 1.3 }) },
+  exit: drown, recede: false,
   sunk(d, l, g) { d.emit({ at: g, kind: 'bubble', count: 5, area: V(l.half[0] * 0.9, 0, 0.35), push: V(0, 1.5, 0), spread: V(0.3, 0.7, 0.2), drag: 1.2, size: [0.05, 0.13], life: [0.4, 0.85], delay: 0.2 }); for (const s of [-1, 1]) d.emit({ at: g.clone().add(V(s * l.half[0] * 0.7, 0, 0)), kind: 'foam', count: 1, push: V(s * 1.6, 0.4, 0.3), spread: V(0.5, 0.3, 0.9), drag: 4, size: [0.15, 0.26], life: [0.4, 0.6] }) },
   stacked(d, at) { d.emit({ at, kind: 'drop', count: 10, area: V(0.5, 0, 0.6), push: V(0, 2.6, 0), spread: V(2.4, 0.8, 2), gravity: 9, size: [0.04, 0.09], life: [0.5, 0.8] }) },
 }

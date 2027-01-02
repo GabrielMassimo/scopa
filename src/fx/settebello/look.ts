@@ -1,4 +1,3 @@
-import * as THREE from 'three'
 import type { PlaceId } from '../../stage/places.ts'
 
 /** Druckfarben des Hafens */
@@ -12,12 +11,13 @@ export interface Look {
   glint: [string, string, string]
   /** Schlagstriche: Rand, Fläche */
   ticks: [string, string]
-  /** Licht, das im Tisch zusammenläuft */
-  veins: THREE.ColorRepresentation
+  /** Was in der Stille auf dem Tisch geschieht: Am Hafen läuft Licht in den Fugen zusammen, im Café werfen die Münzen Lichtflecke auf den Marmor */
+  veins?: string
+  flecks?: string
   /** Raumlicht in der Stille vor dem Schlag */
   hush: number
 }
 export const LOOKS: Record<PlaceId, Look> = {
-  caffe: { title: { face: '#fbeccb', block: '#c5200e', line: '#1c0b05' }, glint: ['#1c0b05', '#e0a02a', '#f8e6bf'], ticks: ['#1c0b05', '#f8e6bf'], veins: 0xffb53a, hush: 0.13 },
+  caffe: { title: { face: '#fbeccb', block: '#c5200e', line: '#1c0b05' }, glint: ['#1c0b05', '#e0a02a', '#f8e6bf'], ticks: ['#1c0b05', '#f8e6bf'], flecks: '#ffe3a6', hush: 0.13 },
   porto: { title: { face: '#fdf0cf', block: '#1d5f8c', line: SEA.ink }, glint: [SEA.ink, SEA.lemon, SEA.foam], ticks: [SEA.ink, SEA.foam], veins: '#ffcf45', hush: 0.04 },
 }

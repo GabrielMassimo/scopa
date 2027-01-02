@@ -24,7 +24,7 @@ export interface World {
   erupt(power: number): void
   /** Schlag auf den Tisch an dieser Stelle, 0..1: Das Gedeck klirrt, der Löffel springt, ab 0.45 flackert das Licht */
   jolt(at: THREE.Vector3, power: number): void
-  /** Licht läuft von einem Punkt aus durch den Tisch und verlischt wieder: Gold in den Adern des Marmors, Meeresleuchten in den Fugen der Planken. power 0..1. Wirkt am stärksten bei gedimmtem Licht */
+  /** Licht läuft von einem Punkt aus durch den Tisch und verlischt wieder: Meeresleuchten in den Fugen der Planken, power 0..1. Wirkt am stärksten bei gedimmtem Licht. Der Marmor im Café leuchtet nicht, dort geschieht nichts */
   veins(at: THREE.Vector3, power: number, dur?: number, color?: THREE.ColorRepresentation): void
   /** Raumlicht: 1 = normal, 0 = fast dunkel, für große Momente */
   mood(level: number, dur?: number): void
@@ -68,7 +68,7 @@ export async function createWorld(stage: Stage, first: PlaceId, pause: () => Pro
     update(dt, time) { const l = light.update(dt, time, now.heat); now.update(dt, time, l); guest.update(dt, time, l, now.heat, now.shine) },
     erupt: (p) => now.erupt(p),
     jolt(at, p) { now.jolt(at, p); if (p > 0.45) light.jolt(p - 0.3) },
-    veins: (at, p, dur = 1.6, color = 0xffb53a) => now.veins(at, p, dur, color),
+    veins: (at, p, dur = 1.6, color = 0xffb53a) => now.veins?.(at, p, dur, color),
     mood: (level, dur = 0.5) => light.mood(level, dur),
     spot: (x, y) => { salon.updateWorldMatrix(true, false); return new THREE.Vector3(x - 512, 575 - y, 0).applyMatrix4(salon.matrixWorld) },
     get rocket() { return now.rocket ?? null },

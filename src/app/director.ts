@@ -1,4 +1,4 @@
-import { outCubic, outBack } from '../core/ease.ts'
+import { inOutCubic, outBack, outCubic } from '../core/ease.ts'
 import type { CardView, Pose } from '../cards/card.ts'
 import { CARD_T } from '../cards/geometry.ts'
 import { DECK_THICK } from '../cards/layout.ts'
@@ -82,7 +82,8 @@ export class Director {
     for (const id of [a, b]) this.card(id).halt()
     this.card(a).set(q); this.card(b).set(p)
   }
-  private closeHand(p: Player, dur = 0.35) { this.hands[p].forEach((id, i) => void this.card(id).fly(this.fx.layout.hand(p, this.hands[p].length, i), { dur, ease: outCubic })) }
+  /** Die übrigen Handkarten rücken zusammen, gemächlich angefangen: Erst muss die gespielte aus der Reihe sein, sonst schiebt sich die Nachbarin über sie */
+  private closeHand(p: Player, dur = 0.35) { this.hands[p].forEach((id, i) => void this.card(id).fly(this.fx.layout.hand(p, this.hands[p].length, i), { dur, ease: inOutCubic })) }
 
   async perform(ev: GameEvent): Promise<void> {
     const { fx } = this, L = fx.layout, aspect = L.aspect
@@ -138,8 +139,9 @@ export class Director {
       const toPile = pile.slice(base).map((e, i) => L.pile(p, base + i, e.scopa))
       this.table = this.table.filter((id) => !ev.take.includes(id))
       const seven = ev.card === SETTEBELLO || ev.take.includes(SETTEBELLO), take = { card, taken, player: p, toPile }
-      if (ev.scopa) await scopa(fx, take, { settebello: seven, nth: this.scope[p] })
-      else if (seven) await takeSettebello(fx, take)
+      // Diese beiden haben ihre eigene Musik, Bild und Ton gehen Schlag auf Schlag
+      if (ev.scopa) await fx.clock.onTheBeat(() => scopa(fx, take, { settebello: seven, nth: this.scope[p] }))
+      else if (seven) await fx.clock.onTheBeat(() => takeSettebello(fx, take))
       else await capture(fx, take)
       this.settle(p, base)
       turned()

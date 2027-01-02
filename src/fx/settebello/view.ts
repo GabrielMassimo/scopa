@@ -25,6 +25,8 @@ export class View {
     const d = this.out.clone().negate().addScaledVector(this.right, (2 * u - 1) * this.half * this.aspect).addScaledVector(this.up, (1 - 2 * v) * this.half)
     return this.shot.pos.clone().addScaledVector(d, (y - this.shot.pos.y) / d.y)
   }
+  /** Ort in der Höhe y über dem Tisch, der im Bild genau hinter `p` liegt */
+  behind(p: THREE.Vector3, y: number, out = new THREE.Vector3()) { const eye = this.shot.pos; return out.copy(p).sub(eye).multiplyScalar((y - eye.y) / (p.y - eye.y)).add(eye) }
   /** Bildhöhe in Einheiten der Welt, auf Höhe dieses Orts */
   tall(at: THREE.Vector3) { return 2 * this.half * this.shot.pos.clone().sub(at).dot(this.out) }
   /** Karte frontal an der Bildstelle: höchstens so breit und so hoch wie diese Anteile des Bildes */

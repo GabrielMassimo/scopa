@@ -1,9 +1,9 @@
 // Rezepte für den Hafen von Palermo. Wo hier eines steht, ersetzt es am Hafen den Klang aus recipes.ts: dieselbe Lautheit, dieselbe Länge und
-// genau dieselben Treffpunkte (siehe audio.ts), aber Planken, Wasser, Glas und Feuerwerk statt Marmor, Porzellan und Vulkan.
-import type { SoundName } from './audio.ts'
+// genau dieselben Treffpunkte (siehe audio.ts), aber Planken, Wasser und Feuerwerk statt Marmor und Vulkan.
+import type { Effect } from './audio.ts'
 import { type F, type Rand, Tape, between, copy, drive, drop, filter, glide, line, noise, shape, sine, strike, unit } from './dsp.ts'
-import { boom, bubbles, crack, crackle, foghorn, glass, plank, rocket, shipBell, splash, spray } from './harbour.ts'
-import { accordion, bell, brass, drum, gust, jingles, mandolin, roll, rub, rumble, slap, snap, woodHit } from './instruments.ts'
+import { boom, bubbles, crack, crackle, foghorn, plank, rocket, shipBell, splash, spray } from './harbour.ts'
+import { accordion, bell, brass, cup, drum, gust, jingles, mandolin, roll, rub, rumble, slap, snap, woodHit } from './instruments.ts'
 import { RECIPES, type Recipe, riffle } from './recipes.ts'
 
 /** Karte klatscht flach auf die alten Bootsplanken: dasselbe Luftpolster wie im Café, darunter trockenes Holz und etwas hohler Rumpf */
@@ -15,33 +15,35 @@ function deck(r: Rand, weight = 1): F {
   return unit(t.l)
 }
 /** Wie im Café, nur mit eigenem Rezept */
-const like = (name: SoundName, make: Recipe['make'], more: Partial<Recipe> = {}): Recipe => ({ ...RECIPES[name], ...more, make })
-const base = (name: SoundName, r: Rand) => RECIPES[name].make(r, 0) as Tape
+const like = (name: Effect, make: Recipe['make'], more: Partial<Recipe> = {}): Recipe => ({ ...RECIPES[name], ...more, make })
+const base = (name: Effect, r: Rand) => RECIPES[name].make(r, 0) as Tape
+/** Goldener Schlag mit Gischt, Schiffsglocke und Blasen */
+const shower = (name: 'settebelloHit' | 'settebelloBlow', r: Rand) => {
+  const t = base(name, r), top = 0.34 + 7 * 0.128
+  splash(t, r, 0.004, 1, 0.42)
+  t.lay(shipBell(86, 2.4, r), top, 0.3, -0.4).lay(shipBell(86, 2, r), top + 0.26, 0.17, -0.4)
+  for (const p of [-0.7, 0.7]) t.lay(shape(bubbles(2, r, line([0, 90], [2, 12]), 900, 4200), line([0, 0], [0.1, 1], [2, 0.1])), top + 0.05, 0.16, p)
+  return t
+}
 /** Weit draußen: dunkel und mit viel Luft */
 function far(sec: number, x: F, at: number, tone: number): Tape { return new Tape(sec).lay(filter(copy(x), 'lp', tone, 0.6), at, 1).hall(0.55, 2.6, tone, 0.05) }
 const pour = (t: Tape, s: Tape, gain: number, pan = 0) => t.add(s.l, 0, gain * Math.SQRT2, Math.max(-1, pan - 0.6)).add(s.r, 0, gain * Math.SQRT2, Math.min(1, pan + 0.6))
 
-export const PORTO: Partial<Record<SoundName, Recipe>> = {
+export const PORTO: Partial<Record<Effect, Recipe>> = {
   // ---------- Karten ----------
   // Die Karte rutscht über gestrichenes Holz und zweimal ganz leise über eine Fuge
   cardSlide: like('cardSlide', (r) => { const t = new Tape(0.32).lay(rub(0.3, r, 1250, 2700, line([0, 0], [0.05, 0.8], [0.12, 1], [0.3, 0])), 0, 1); for (const s of [0.07, 0.165]) t.lay(plank(r, between(r, 420, 520), 0.35, 0), s + between(r, -0.015, 0.015), between(r, 0.1, 0.18)); return unit(copy(t.l)) }),
   cardLand: like('cardLand', (r) => new Tape(0.42).lay(snap(r, 0.9), 0, 0.3).lay(deck(r), between(r, 0.003, 0.006), 0.95).lay(rub(0.13, r, 2500, 1500, line([0, 0], [0.03, 1], [0.13, 0])), 0.03, 0.055)),
   shuffle: like('shuffle', (r) => riffle(r, deck)),
   deal: like('deal', (r) => new Tape(0.42).lay(snap(r, 1.05), 0, 0.55).lay(rub(0.16, r, 1900, 3300, line([0, 0], [0.05, 1], [0.16, 0])), 0.012, 0.22).lay(deck(r, 0.6), 0.13, 0.7)),
-  cupRattle: like('cupRattle', (r) => glass(r)),
-  stamp: like('stamp', (r) => new Tape(0.95).lay(drum(r, 72, 0.2, 3.2), 0, 0.42).lay(plank(r, 215, 1.4, 0.7), 0, 0.7).lay(woodHit(r, 610, 0.9, 1.2), 0, 1).lay(plank(r, 480, 1, 0), 0.001, 0.9).lay(deck(r, 1.2), 0.002, 0.6).lay(rub(0.09, r, 1900, 900, line([0, 0], [0.02, 1], [0.09, 0])), 0.006, 0.18).lay(glass(r, 3), 0.1, 0.05, 0.5)),
+  stamp: like('stamp', (r) => new Tape(0.95).lay(drum(r, 72, 0.2, 3.2), 0, 0.42).lay(plank(r, 215, 1.4, 0.7), 0, 0.7).lay(woodHit(r, 610, 0.9, 1.2), 0, 1).lay(plank(r, 480, 1, 0), 0.001, 0.9).lay(deck(r, 1.2), 0.002, 0.6).lay(rub(0.09, r, 1900, 900, line([0, 0], [0.02, 1], [0.09, 0])), 0.006, 0.18).lay(cup(r, 3), 0.1, 0.05, 0.5)),
 
   // ---------- Settebello ----------
   // Dieselben Töne. Bei der offenen Frage ruft weit draußen das Nebelhorn, beim Schmelzen schlägt eine Schiffsglocke an, beim Schlag steigt Wasser auf
   settebelloRisk: like('settebelloRisk', (r) => { const t = base('settebelloRisk', r); return pour(t, far(3, foghorn(38, 1.5, r), 0.5, 620), 0.13, -0.35) }),
   settebelloMelt: like('settebelloMelt', (r) => { const t = base('settebelloMelt', r), s = shipBell(81, 1.6, r); return pour(t, far(3.3, s, 0.62, 2600), 0.13, 0.4).add(far(3.3, s, 0.86, 2600).l, 0, 0.1, 0.5) }),
-  settebelloHit: like('settebelloHit', (r) => {
-    const t = base('settebelloHit', r), top = 0.34 + 7 * 0.128
-    splash(t, r, 0.004, 1, 0.42)
-    t.lay(shipBell(86, 2.4, r), top, 0.3, -0.4).lay(shipBell(86, 2, r), top + 0.26, 0.17, -0.4)
-    for (const p of [-0.7, 0.7]) t.lay(shape(bubbles(2, r, line([0, 90], [2, 12]), 900, 4200), line([0, 0], [0.1, 1], [2, 0.1])), top + 0.05, 0.16, p)
-    return t
-  }),
+  settebelloHit: like('settebelloHit', (r) => shower('settebelloHit', r)),
+  settebelloBlow: like('settebelloBlow', (r) => shower('settebelloBlow', r)),
 
   // ---------- Scopa ----------
   // Eine Wasserhose dreht sich um den Tisch: Brausen, Gurgeln und Gischt laufen im Kreis, die Karten schlagen nass darin mit
@@ -72,12 +74,12 @@ export const PORTO: Partial<Record<SoundName, Recipe>> = {
     for (let i = 0; i < 7; i++) t.lay(plank(r, between(r, 620, 1150), 0.4, 0), 0.16 + 0.6 * r(), between(r, 0.02, 0.06), between(r, -0.6, 0.6))
     return t
   }),
-  // Die Planke birst, eine Wassersäule schießt hoch, der Lauf klettert mit ihr, und bei 1,06 bricht der Brecher herunter
+  // Die Planke birst, eine Wassersäule schießt hoch, und bei 1,06 bricht der Brecher herunter
   scopaHit: like('scopaHit', (r) => {
     const t = new Tape(5), end = 1.06
     t.lay(drive(unit(sine(2, drop(146, 36, 0.07), strike(0.0015, 1.1))), 2.8), 0, 0.66).lay(drum(r, 53, 0.9, 3), 0, 0.55).lay(plank(r, 172, 2, 0.9), 0, 0.95).lay(crack(r), 0, 0.85, -0.1).lay(slap(r), 0, 0.7).lay(crack(r, 0.14), 0.03, 0.4, 0.35)
     splash(t, r, 0.004, 1.15, 0.85)
-    t.lay(glass(r, 6), 0.07, 0.24, 0.6).lay(glass(r, 5), 0.16, 0.12, -0.7)
+    t.lay(cup(r, 6), 0.07, 0.24, 0.6).lay(cup(r, 5), 0.16, 0.12, -0.7)
     const stab = line([0, 0], [0.02, 1], [0.16, 0.6], [0.42, 0])
     brass(t, [38, 50, 57, 62, 66, 69, 74], 0.004, 0.45, r, 1.3, stab, 9);
     [50, 57, 62, 66, 69, 74, 78].forEach((m, i) => t.lay(mandolin(m, 1.2, r), i * 0.006, 0.42, (i - 3) * 0.24))
@@ -104,6 +106,25 @@ export const PORTO: Partial<Record<SoundName, Recipe>> = {
     rumble(t, r, 0.05, 4.4, 0.24, line([0, 0], [0.9, 0.5], [1.15, 0.8], [1.8, 1], [4.3, 0]))
     return t.hall(0.22, 2.4, 4600)
   }),
+  scopaBlow: like('scopaBlow', (r) => {
+    const t = new Tape(5), end = 1.06
+    t.lay(drive(unit(sine(2, drop(146, 36, 0.07), strike(0.0015, 0.9))), 2.8), 0, 0.45).lay(drum(r, 53, 0.9, 3), 0, 0.38).lay(plank(r, 172, 2, 0.9), 0, 1.05).lay(crack(r), 0, 1, -0.1).lay(slap(r), 0, 0.95).lay(crack(r, 0.14), 0.03, 0.4, 0.35)
+    splash(t, r, 0.004, 1.05, 0.78)
+    t.lay(cup(r, 6), 0.07, 0.24, 0.6).lay(cup(r, 5), 0.16, 0.12, -0.7)
+    // Das Wasser steigt und reißt kurz vor dem zweiten Schlag ab
+    const lift = line([0, 0], [0.76, 1], [0.8, 0])
+    for (const p of [-0.5, 0.5]) t.lay(spray(0.8, r, glide([0, 700], [0.78, 5200]), lift, 0.8), end - 0.83, 0.3, p).lay(shape(bubbles(0.8, r, line([0, 40], [0.8, 260]), 420, 3600), lift), end - 0.83, 0.22, -p)
+    for (const c of [t.l, t.r]) for (let i = Math.round((end - 0.05) * 48000); i < c.length; i++) { const s = i / 48000 - end; c[i]! *= s < -0.02 ? 1 - 0.75 * ((s + 0.05) / 0.03) : s < 0 ? 0.25 : Math.min(1, 0.25 + s * 3) }
+    // Der Brecher schlägt auf, die Schiffsglocke läutet. Halb so stark wie in scopaHit, hier fällt der erste Buchstabe mit seinem eigenen Schlag
+    t.lay(drum(r, 48, 1.3, 2.8), end, 0.34).lay(plank(r, 186, 1.8, 0.8), end, 0.4).lay(slap(r), end, 0.3).lay(jingles(r, 12, 2.6), end, 0.16, 0.3)
+    splash(t, r, end, 1.35, 0.4)
+    t.lay(shipBell(86, 2.6, r), end, 0.42, -0.35).lay(shipBell(86, 2.2, r), end + 0.27, 0.22, -0.35).lay(bell(98, 2, r), end, 0.12, 0.4)
+    // Danach schwappt es gegen den Rumpf, und vom Tisch tropft das Wasser
+    for (const [at, v, p] of [[1.95, 0.15, -0.5], [2.75, 0.12, 0.5], [3.5, 0.08, -0.3]] as const) t.lay(spray(1.2, r, glide([0, 900], [0.3, 1500], [1.2, 480]), line([0, 0], [0.28, 1], [1.2, 0])), at, v, p)
+    t.lay(shape(bubbles(3, r, line([0, 60], [3, 10]), 340, 2600), line([0, 0.6], [0.4, 1], [3, 0.15])), 1.7, 0.2, 0.2)
+    rumble(t, r, 0.05, 4.4, 0.17, line([0, 0], [0.9, 0.5], [1.15, 0.8], [1.8, 1], [4.3, 0]))
+    return t.hall(0.22, 2.4, 4600)
+  }),
   // Festino di Santa Rosalia: Abschuss vom Kahn, pfeifende Raketen, drei Bomben bei 0,77, 1,3 und 1,85, eine letzte bei 2,5. Dazwischen prasselt es, und die Berge antworten
   eruption: like('eruption', (r) => {
     const t = new Tape(5), wave = line([0, 0], [0.04, 1], [0.17, 0.42], [0.62, 0.36], [0.8, 1], [1.5, 0.95], [4.6, 0])
@@ -123,8 +144,8 @@ export const PORTO: Partial<Record<SoundName, Recipe>> = {
     // Goldregen: feines Zischen, das über dem Wasser verlischt
     for (const p of [-0.6, 0.6]) t.lay(spray(3.4, r, glide([0, 5200], [3.4, 2600]), line([0, 0], [0.25, 1], [1.4, 0.7], [3.4, 0]), 0.6), 0.86, 0.16, p)
     crackle(t, r, 2.6, 1.8, 70, 0.42)
-    // Auf dem Tisch zittern Glas und Teller mit, am Kai schwappt es
-    for (const [at, v, p] of [[0.1, 0.8, 0.6], [0.86, 1, -0.6], [1.42, 0.7, 0.6], [1.96, 0.5, -0.5]] as const) t.lay(glass(r, 5), at, 0.11 * v, p)
+    // Auf dem Tisch zittert die Espressotasse mit, am Kai schwappt es
+    for (const [at, v, p] of [[0.1, 0.8, 0.6], [0.86, 1, -0.6], [1.42, 0.7, 0.6], [1.96, 0.5, -0.5]] as const) t.lay(cup(r, 5), at, 0.11 * v, p)
     t.lay(spray(1.6, r, glide([0, 700], [0.5, 1400], [1.6, 420]), line([0, 0], [0.5, 1], [1.6, 0])), 2.7, 0.14, -0.4)
     return t.hall(0.2, 2.6, 3600)
   }),

@@ -67,8 +67,8 @@ export class Game {
     ui.onPause((on) => { fx.clock.paused = on })
     ui.onQuit(() => {
       this.left = true
-      // Den laufenden Zug stumm vorspulen, damit das Menü sofort kommt. Auszählung und Finale spulen selbst vor
-      if (this.busy) { fx.clock.speed = 8; fx.audio.setVolume({ fx: 0, music: this.settings.music }) }
+      // Den laufenden Zug stumm vorspulen, damit das Menü sofort kommt, und gleich seine Musik spielen. Auszählung und Finale spulen selbst vor
+      if (this.busy) { fx.clock.speed = 8; fx.audio.setVolume({ fx: 0, music: this.settings.music }); fx.audio.stop(); fx.audio.music('menue') }
       this.quit?.()
     })
     this.dir.onChange = () => ui.piles([this.dir.piles[0].length, this.dir.piles[1].length], this.dir.scope, this.dir.deck.length)
@@ -208,6 +208,8 @@ export class Game {
   private async show(events: GameEvent[], opponent: string) {
     for (const e of events) {
       if (this.left) throw new Quit()
+      // Zu zweit kommt der Zug des anderen auch, während dein Menü offen ist. Sein Auftritt wartet dann, sonst liefe die Musik ohne Bild los
+      if (this.fx.clock.paused) await this.leave(this.fx.clock.wait(0.01))
       const t = tell(e, opponent); if (t) this.ui.tell(t)
       // Bei den großen Auftritten macht die Anzeige die Bühne frei
       const big = e.t === 'play' && (e.scopa || e.card === SETTEBELLO || e.take.includes(SETTEBELLO))
@@ -267,10 +269,12 @@ export class Game {
           // Wer verlassen hat, will kein Finale mehr sehen. Sonst lässt es sich mit einem Tipp vorspulen
           if (this.left) throw new Quit()
           ui.skippable(true, () => { fx.clock.speed = 6 }, 'Tippen zum Überspringen')
+          // Auch hier tritt die Anzeige ab. Pause oder Verlassen rissen Bild und Musik auseinander, vorspulen geht
+          ui.spot(true)
           this.say(m.winner === 1 ? 'sieg' : 'niederlage', 3)
-          try { await this.act(() => finale(fx, m.winner!)) } finally { fx.clock.speed = this.settings.speed; ui.skippable(false) }
+          try { await this.act(() => finale(fx, m.winner!)) } finally { fx.clock.speed = this.settings.speed; ui.skippable(false); ui.spot(false) }
           if (this.left) throw new Quit()
-          // Nach einem Sieg spielt die Tarantella, bis es weitergeht
+          // Nach einem Sieg wird gefeiert (Tarantella im Café, Festa am Hafen), bis es weitergeht. Die Musik dazu hat das Finale schon bestellt
           fx.audio.music(m.winner === 0 ? 'finale' : 'menue')
           return await ui.matchResult({ winner: m.winner, score, target: m.rules.target, total: m.score, names, stats, level: LEVEL[p.figure] })
         }

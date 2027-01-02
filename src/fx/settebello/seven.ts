@@ -4,6 +4,7 @@ import { inOutSine, linear, outCubic } from '../../core/ease.ts'
 import { clamp, lerp, smooth } from '../../core/util.ts'
 import type { Fx } from '../context.ts'
 import { kitOf } from './kit.ts'
+import type { Flecks } from './coins.ts'
 import { COINS } from './places.ts'
 import { brightness } from './view.ts'
 
@@ -18,6 +19,9 @@ const ORDER = [0, 1, 4, 6, 5, 3, 2]
 /** Tonleiter auf den Schlag zu, in Halbtönen */
 const SCALE = [-5, -3, -1, 0, 2, 4, 5]
 
+/** Winkel der Kreisbahn, `t` 0..1 bis zum Schlag: immer schneller */
+const orbitAt = (t: number) => 0.6 + 1.7 * t + 6.6 * t ** 3.2
+
 /** Goldhaut anlegen. `gloss` über 1 hebt die Münzen im dunklen Café heraus. Liefert das Abnehmen */
 export function dress(fx: Fx, card: CardView, gloss = 1.6) {
   const { skin, seven } = kitOf(fx), u = skin.u
@@ -31,9 +35,9 @@ export function dress(fx: Fx, card: CardView, gloss = 1.6) {
 /**
  * Spannung bis zum Schlag: Die gemalten Münzen zittern, drehen sich eine nach der anderen aus der schwebenden Karte, kreisen immer schneller,
  * flüssiges Gold quillt nach, alle fahren zusammen, ein Atemzug Stille. Erfüllt sich genau im Schlag, die Karte ist dann eine goldene Platte.
- * Bewegt wird nur `card.mesh`, `card.root` gehört dem Aufrufer.
+ * Bewegt wird nur `card.mesh`, `card.root` gehört dem Aufrufer. `flecks` wirft das Licht der Münzen auf den Tisch.
  */
-export async function wind(fx: Fx, card: CardView, o: { short?: boolean } = {}): Promise<Beat> {
+export async function wind(fx: Fx, card: CardView, o: { short?: boolean; flecks?: Flecks | null } = {}): Promise<Beat> {
   const { skin, seven } = kitOf(fx), { clock, audio } = fx, b = o.short ? SHORT : LONG, mesh = card.mesh, wide = fx.layout.wide
   const gone = new Set<number>()
   await clock.tween(b.hit, (t) => {
@@ -44,11 +48,11 @@ export async function wind(fx: Fx, card: CardView, o: { short?: boolean } = {}):
     const quake = 0.012 * strain * (1 - gather)
     mesh.rotation.set(tx + quake * Math.sin(s * 83), quake * Math.sin(s * 71), ty + quake * 2 * Math.sin(s * 97)); mesh.position.y = -0.1 * gather; mesh.scale.setScalar(1 - 0.05 * gather); mesh.updateMatrix()
     card.bend(-0.12 * strain, 'long')
-    const orbit = 0.6 + 1.7 * s / b.hit + 6.6 * (s / b.hit) ** 3.2
+    const orbit = orbitAt(s / b.hit), last = orbitAt(b.gather / b.hit)
     for (let n = 0; n < COINS; n++) {
-      const i = ORDER[n]!, go = b.leave[n]!, k = (s - go) / b.travel, rise = smooth(go - 0.3, go, s)
+      const i = ORDER[n]!, go = b.leave[n]!, k = (s - go) / b.travel, rise = smooth(go - 0.3, go, s), turn = outCubic(clamp(k * 0.8)) * 1.5 + Math.max(0, s - go) * 0.45
       skin.u.uHole.value[i] = rise > 0 ? 1 : 0
-      seven.hover(card, i, { rise, free: k, turn: outCubic(clamp(k * 0.8)) * 1.5 + Math.max(0, s - go) * 0.45, shiver: rise * (1 - smooth(0, 0.3, k)), orbit, radius: lerp(0.84, 1.08, wide), gather, time: s })
+      seven.hover(card, i, { rise, free: k, turn, shiver: rise * (1 - smooth(0, 0.3, k)), orbit, last, radius: lerp(0.84, 1.08, wide), gather, time: s }); o.flecks?.cast(i, seven.place(i), k, turn, gather)
       if (k > 0 && !gone.has(i)) { gone.add(i); audio.play('coin', { gain: 0.5 + n * 0.06, rate: 0.84 * 2 ** (SCALE[n]! / 12), pan: i % 2 ? 0.35 : -0.35 }) }
     }
     seven.apply()

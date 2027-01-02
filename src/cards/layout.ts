@@ -17,6 +17,8 @@ export const DECK_THICK = 1.5
  */
 export class Layout {
   aspect = 0.46
+  /** Hochkant rückt die eigene Hand so viel vom unteren Bildrand weg, siehe handLift in app/rim.ts */
+  lift = 0
   get wide() { return smooth(0.6, 1.35, this.aspect) }
   /** Vom Tisch ist nach links und rechts so viel zu sehen */
   private get reach() { return Math.max(2.25, lerp(4.88, 4.04, this.wide) * this.aspect) }
@@ -26,11 +28,21 @@ export class Layout {
     return { x: this.wide < 0.5 ? Math.max(1.35, Math.min(2.7, r - 1)) : Math.min(5.9, r - 0.32) - (CARD_H / 2) * scale, scale }
   }
 
-  /** Plätze der Tischkarten: so groß, wie der Platz es zulässt, höchstens zwei Reihen. Die Reihenfolge bleibt. */
+  /** Genommene Karten des Gegners: Größe und Mitte */
+  private get yonder() {
+    const w = this.wide, r = this.reach, s = lerp(0.46, 0.78, w)
+    return { s, x: w < 0.5 ? this.stock.x + (CARD_H / 2) * (this.stock.scale + s) + 0.04 : -Math.min(5.35, r - lerp(0.3, 0.5, smooth(4.8, 5.4, r))) }
+  }
+  /**
+   * Plätze der Tischkarten: so groß, wie der Platz es zulässt. Die Reihenfolge bleibt. Hochkant höchstens zwei Reihen. Breit ist zwischen
+   * den Händen nur für eine Reihe Platz, zwei lägen halb darunter: Dort rücken viele Karten lieber zu einer langen Reihe kleinerer zusammen.
+   */
   table(ids: readonly CardId[]): Pose[] {
-    const n = ids.length, w = this.wide, big = w > 0.5
-    const cols = big ? (n <= (this.reach < 4.6 ? 5 : this.reach < 5.6 ? 6 : 7) ? n : Math.ceil(n / 2)) : n <= 4 ? n : Math.max(3, Math.ceil(n / 2)), rows = Math.max(1, Math.ceil(n / Math.max(1, cols)))
-    const scale = big ? (rows === 1 ? 1.06 : 0.76) : cols <= 3 ? (rows === 1 ? 1.2 : 0.95) : cols === 4 ? (rows === 1 ? 1 : 0.95) : cols === 5 ? 0.8 : 0.67
+    const n = ids.length, w = this.wide, big = w > 0.5, { x, s } = this.yonder
+    // Frei ist es bis zu den quer liegenden Scopa-Karten des Gegners und bis zum Reststapel
+    const half = Math.min(-x - (0.42 + CARD_H / 2) * s, this.stock.x - (CARD_H / 2) * this.stock.scale) - 0.06, row = Math.min(1.06, half / (0.55 * Math.max(1, n)))
+    const cols = big ? (row > 0.54 ? n : Math.ceil(n / 2)) : n <= 4 ? n : Math.max(3, Math.ceil(n / 2)), rows = Math.max(1, Math.ceil(n / Math.max(1, cols)))
+    const scale = big ? (rows === 1 ? row : 0.76) : cols <= 3 ? (rows === 1 ? 1.2 : 0.95) : cols === 4 ? (rows === 1 ? 1 : 0.95) : cols === 5 ? 0.8 : 0.67
     const dx = scale * (big ? 1.1 : cols <= 3 ? 1.1 : 1.065), dz = (CARD_H + 0.09) * scale, zMid = lerp(rows === 1 ? 0.2 : 0.22, rows === 1 ? -0.12 : -0.02, w)
     return ids.map((id, i) => {
       const r = Math.floor(i / cols), c = i % cols, inRow = r === rows - 1 ? n - cols * (rows - 1) : cols
@@ -42,17 +54,17 @@ export class Layout {
   hand(player: Player, count: number, i: number): Pose {
     const w = this.wide, m = i - (count - 1) / 2
     if (player === 0) {
-      const s = lerp(1.2, 1.24, w)
-      return pose(m * lerp(1.04, 1.09, w) * s, 0.6 + (0.06 - Math.abs(m) * 0.05), lerp(3.1, 2.24, w) + Math.abs(m) * 0.08, { pitch: lerp(0.32, 0.36, w), yaw: -m * 0.05, scale: s })
+      const s = lerp(1.2, 1.15, w)
+      return pose(m * lerp(1.04, 1.09, w) * s, 0.6 + (0.06 - Math.abs(m) * 0.05), lerp(3.1 - this.lift, 2.15, w) + Math.abs(m) * 0.08, { pitch: lerp(0.32, 0.36, w), yaw: -m * 0.05, scale: s })
     }
     const s = lerp(0.56, 0.66, w)
     return pose(m * 0.8 * s, 0.16 + i * 0.012, lerp(-1.72, -1.42, w) - Math.abs(m) * 0.03, { pitch: 0.22, yaw: Math.PI + m * 0.13, faceDown: true, scale: s })
   }
   /** Eigener Stapel genommener Karten. Scopa-Karten liegen quer und offen darin. */
   pile(player: Player, index: number, scopa = false): Pose {
-    const w = this.wide, s = lerp(player === 0 ? 0.56 : 0.46, 0.78, w)
+    const w = this.wide, s = player === 0 ? lerp(0.56, 0.78, w) : this.yonder.s
     // Breit liegen beide Stapel außen, aber nie weiter, als man sieht
-    const x = player === 0 ? (w < 0.5 ? lerp(2.24, 5.35, w) : Math.min(5.35, this.reach - 0.95)) : w < 0.5 ? this.stock.x + (CARD_H / 2) * (this.stock.scale + s) + 0.04 : -Math.min(5.35, this.reach - lerp(0.3, 0.5, smooth(4.8, 5.4, this.reach))), z = player === 0 ? lerp(2.0, 1.9, w) : lerp(-1.62, -0.75, w)
+    const x = player === 0 ? (w < 0.5 ? lerp(2.24, 5.35, w) : Math.min(5.35, this.reach - 0.95)) : this.yonder.x, z = player === 0 ? lerp(2.0, 1.9, w) : lerp(-1.62, -0.75, w)
     // Hochkant liegt links vom Stapel des Gegners gleich der Reststapel: Seine Scopa-Karten schauen dort nur so weit heraus, wie sie breiter sind
     const side = player === 0 ? 1 : w < 0.5 ? 0 : -1
     return pose(x + (scopa ? -0.42 * s * side : 0) + jitter(index, 4) * 0.02, rest + index * CARD_T * 1.02 * s, z + jitter(index, 5) * 0.02, { yaw: jitter(index, 6) * 0.08 + (scopa ? Math.PI / 2 : 0), faceDown: !scopa, scale: s })

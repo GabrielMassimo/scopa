@@ -102,10 +102,9 @@ export class Stage {
       // In der Pause steht alles, fünf Bilder je Sekunde genügen. Handys mit 120 Hz zeichnen jedes zweite Bild, das schont Akku und Wärme
       const gap = now - this.last, idle = this.clock.paused
       if (!this.due && (idle ? gap < 200 : this.q.level !== 'high' && gap < 9.5)) return
-      const real = Math.min(0.05, gap / 1000)
       this.last = now; this.due = false
-      if (!idle) this.watch(real)
-      this.step(real)
+      if (!idle) this.watch(Math.min(0.05, gap / 1000))
+      this.step(this.clock.pace(gap / 1000))
     }
     this.frame = requestAnimationFrame(loop)
   }

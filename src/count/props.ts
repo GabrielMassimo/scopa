@@ -5,7 +5,12 @@ import { KEEP } from '../stage/salon/pictures.ts'
 import type { Player } from '../game/types.ts'
 import { BRASS, CREAM, INK, ink, OCHRE, paint, RED, WINE } from './paint.ts'
 
-const lathe = (points: [number, number][], seg = 40) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), seg)
+/** Gedrehter Körper. Auf der Achse hat three je Streifen einen eigenen Punkt: Zeigen sie nicht alle gleich, reißt die Tuschekontur dort zu Splittern auf, am Boden der Schale sah das aus wie Dreck */
+const lathe = (points: [number, number][], seg = 40) => {
+  const g = new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), seg), p = g.getAttribute('position'), n = g.getAttribute('normal')
+  for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i), p.getZ(i)) < 1e-6 && Math.abs(n.getY(i)) > 0.9) n.setXYZ(i, 0, Math.sign(n.getY(i)), 0)
+  return g
+}
 const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number, seg = 8) => {
   const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r, r, d.length(), seg)
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
@@ -13,15 +18,35 @@ const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number, seg = 8) => {
 }
 const merge = (list: THREE.BufferGeometry[]) => { const g = mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)))!; for (const x of list) x.dispose(); return g }
 
+/** Schatten, die versetzt fallen: Was auf einer schrägen Bühne knapp über dem Tisch schwebt, wirft ihn so, als stünde es auf der Platte */
+const shades = new Map<string, { material: THREE.MeshDepthMaterial; shift: THREE.Vector3 }>()
+function shade(name: string) {
+  const old = shades.get(name); if (old) return old
+  const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), shift = new THREE.Vector3(), made = { material, shift }
+  material.onBeforeCompile = (sh) => {
+    sh.uniforms.uShift = { value: shift }
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uShift;').replace('#include <project_vertex>', '#include <project_vertex>\nmvPosition.xyz += mat3(viewMatrix) * uShift; gl_Position = projectionMatrix * mvPosition;')
+  }
+  material.customProgramCacheKey = () => 'versetzter-schatten'
+  shades.set(name, made); return made
+}
+
 // ---------- Waage ----------
 /** Maße der Waage */
-export const SCALES = { pivot: 3.05, drop: 1.72, pan: 0.84 }
+export const SCALES = { pivot: 3.05, drop: 1.72, pan: 0.84, foot: 0.91 }
+/** Blech der Schale innen: Abstand von der Mitte, Höhe über ihrem tiefsten Punkt */
+const BOWL: readonly (readonly [number, number])[] = [[0, 0.03], [0.34, 0.05], [0.66, 0.17], [0.83, 0.38]]
+/** Höhe des Blechs in diesem Abstand von der Mitte */
+export function bowlAt(r: number) {
+  for (let i = 1; i < BOWL.length; i++) { const [r0, y0] = BOWL[i - 1]!, [r1, y1] = BOWL[i]!; if (r <= r1) return y0 + (y1 - y0) * (r - r0) / (r1 - r0) }
+  return Infinity
+}
 interface Part { body: THREE.BufferGeometry; /** Tuschestriche auf Stufen und Rändern */ line: THREE.BufferGeometry }
 let parts: { stand: Part; beam: Map<number, Part>; pan: Part } | null = null
 const hoop = (r: number, y: number, w = 0.014) => new THREE.TorusGeometry(r, w, 6, 48).rotateX(Math.PI / 2).translate(0, y, 0)
 
 function standGeometry() {
-  const P = SCALES.pivot, line = merge([hoop(0.83, 0.15), hoop(0.6, 0.2), hoop(0.33, 0.33), hoop(0.245, 0.68), hoop(0.2, 1.9), hoop(0.2, P + 0.28)])
+  const P = SCALES.pivot, line = merge([hoop(0.83, 0.15), hoop(0.62, 0.195), hoop(0.33, 0.33), hoop(0.245, 0.68), hoop(0.2, 1.9), hoop(0.2, P + 0.28)])
   return { line, body: merge([
     // Gestufter Fuß, gedrechselte Säule, Knauf
     lathe([[0, 0], [0.86, 0], [0.88, 0.08], [0.82, 0.15], [0.62, 0.19], [0.58, 0.27], [0.32, 0.33], [0.19, 0.44], [0.15, 0.56], [0.24, 0.64], [0.24, 0.72], [0.15, 0.8], [0.11, 0.95], [0.1, 1.75], [0.18, 1.83], [0.2, 1.92], [0.12, 2.02], [0.09, 2.1], [0.085, P - 0.34], [0.14, P - 0.26], [0.14, P - 0.18], [0.09, P - 0.1], [0.09, P + 0.12], [0.18, P + 0.18], [0.2, P + 0.3], [0.14, P + 0.41], [0.05, P + 0.46], [0.06, P + 0.52], [0, P + 0.62]]),
@@ -38,10 +63,10 @@ function beamGeometry(arm: number) {
 }
 function panGeometry() {
   const { drop: D, pan: R } = SCALES, y = -D
-  const bow = [-1, 1].map((s) => rod(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(s * R * 0.97, y + 0.2, 0), 0.02))
-  return { line: merge([hoop(R + 0.02, y + 0.27), hoop(R * 0.5, y + 0.075, 0.01)]), body: merge([
-    lathe([[0, y - 0.03], [R * 0.45, y - 0.01], [R * 0.8, y + 0.07], [R, y + 0.2], [R + 0.05, y + 0.22], [R + 0.05, y + 0.27], [R - 0.01, y + 0.26], [R * 0.78, y + 0.13], [R * 0.4, y + 0.05], [0, y + 0.03]], 40),
-    ...bow, rod(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(0, y + 0.2, -R * 0.97), 0.02), new THREE.SphereGeometry(0.075, 12, 8).translate(0, -0.06, 0),
+  const bow = [-1, 1].map((s) => rod(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(s * R * 0.99, y + 0.33, 0), 0.02))
+  return { line: merge([hoop(R + 0.02, y + 0.39), hoop(0.42, y + 0.088, 0.01)]), body: merge([
+    lathe([[0, y - 0.03], [R * 0.45, y - 0.01], [R * 0.82, y + 0.1], [R, y + 0.32], [R + 0.05, y + 0.34], [R + 0.05, y + 0.39], ...[...BOWL].reverse().map(([r, h]): [number, number] => [r, y + h])], 40),
+    ...bow, rod(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(0, y + 0.33, -R * 0.99), 0.02), new THREE.SphereGeometry(0.075, 12, 8).translate(0, -0.06, 0),
   ]) }
 }
 
@@ -51,6 +76,8 @@ export class Balance {
   /** Aufhängungen der Schalen, Ursprung am Balkenende */
   readonly pans: [THREE.Group, THREE.Group]
   readonly arm: number
+  /** Versatz des Schattens */
+  readonly shift: THREE.Vector3
   private angle = 0
   private speed = 0
   private sway = 0
@@ -61,7 +88,8 @@ export class Balance {
     this.arm = arm
     parts ??= { stand: standGeometry(), beam: new Map(), pan: panGeometry() }
     let b = parts.beam.get(arm); if (!b) parts.beam.set(arm, (b = beamGeometry(arm)))
-    const drawn = (g: Part) => { const o = new THREE.Group(), m = new THREE.Mesh(g.body, paint(OCHRE, { dark: BRASS, cut: 0.3 }, 'messing')); m.castShadow = true; o.add(m, new THREE.Mesh(g.body, ink(0.026)), new THREE.Mesh(g.line, paint(INK, {}, 'strich'))); return o }
+    const { material, shift } = shade('waage'); this.shift = shift.set(0, 0, 0)
+    const drawn = (g: Part) => { const o = new THREE.Group(), m = new THREE.Mesh(g.body, paint(OCHRE, { dark: BRASS, cut: 0.3 }, 'messing')); m.castShadow = true; m.customDepthMaterial = material; o.add(m, new THREE.Mesh(g.body, ink(0.026)), new THREE.Mesh(g.line, paint(INK, {}, 'strich'))); return o }
     this.beam = drawn(b); this.beam.position.y = SCALES.pivot
     // Stelle 0 = Mensch (links), 1 = Gegner (rechts)
     this.pans = [drawn(parts.pan), drawn(parts.pan)]
@@ -83,7 +111,9 @@ export class Balance {
   private pose() {
     const a = -this.angle
     this.beam.rotation.z = a
-    for (const i of [0, 1] as const) { const s = i === 0 ? -1 : 1, p = this.pans[i]; p.position.set(Math.cos(a) * this.arm * s, SCALES.pivot + Math.sin(a) * this.arm * s, 0); p.rotation.z = this.sway * 0.35 }
+    // Zur Säule hin pendelt eine Schale nur so weit, wie ihr Rand Platz hat, sonst ginge er hindurch
+    const w = this.sway * 0.35, free = Math.max(0.005, (Math.cos(a) * this.arm - SCALES.pan - 0.2) / 1.33)
+    for (const i of [0, 1] as const) { const s = i === 0 ? -1 : 1, p = this.pans[i]; p.position.set(Math.cos(a) * this.arm * s, SCALES.pivot + Math.sin(a) * this.arm * s, 0); p.rotation.z = w * s < 0 ? -s * free * Math.tanh(Math.abs(w) / free) : w }
   }
 }
 
@@ -120,11 +150,14 @@ const coinTex = (p: Player) => (coinTexs[p] ??= p === 0 ? coinPicture(OCHRE, BRA
 /** Viele Münzen auf einmal, mit Tuschekontur */
 export class Coins {
   readonly group = new THREE.Group()
+  /** Versatz des Schattens */
+  readonly shift: THREE.Vector3
   private mesh: THREE.InstancedMesh
   private line: THREE.InstancedMesh
   constructor(p: Player, n: number, hull: number) {
     this.mesh = new THREE.InstancedMesh(coinGeometry(), coinPaint(p), n); this.line = new THREE.InstancedMesh(coinGeometry(), ink(hull), n)
     this.line.instanceMatrix = this.mesh.instanceMatrix; this.mesh.castShadow = true
+    const { material, shift } = shade(`muenze-${p}-${hull}`); this.mesh.customDepthMaterial = material; this.shift = shift.set(0, 0, 0)
     for (const m of [this.mesh, this.line]) { m.frustumCulled = false; m.count = 0 }
     this.group.add(this.mesh, this.line)
   }
@@ -144,6 +177,8 @@ const PLAIN = 'varying vec2 vP; void main(){ vP = uv * 2.0 - 1.0; gl_Position = 
 /** Zielband quer über beide Seiten: rot-creme gestreift. Reißt an einer Stelle, beide Hälften fallen herab. */
 export class Ribbon {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
+  /** Abgeräumt. Alle Bänder teilen sich ein Material, ein altes darf dem nächsten nicht mehr dazwischenreden */
+  private gone = false
   constructor(width: number, height = 0.17) {
     const m = shared('band', () => ({
       side: THREE.DoubleSide, uniforms: { uOpen: { value: 0 }, uX: { value: 0 }, uT: { value: 0 }, uShow: { value: 0 }, uShake: { value: 0 }, uW: { value: 1 } },
@@ -160,10 +195,10 @@ export class Ribbon {
     }))
     for (const k of ['uOpen', 'uX', 'uShow', 'uShake']) m.uniforms[k]!.value = 0
     m.uniforms.uW!.value = width
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height, 90, 1), m); this.mesh.frustumCulled = false
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height, 90, 1), m); this.mesh.frustumCulled = false; this.mesh.visible = false
   }
-  u(name: 'uOpen' | 'uX' | 'uT' | 'uShow' | 'uShake', v: number) { this.mesh.material.uniforms[name]!.value = v }
-  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose() }
+  u(name: 'uOpen' | 'uX' | 'uT' | 'uShow' | 'uShake', v: number) { if (this.gone) return; this.mesh.material.uniforms[name]!.value = v; if (name === 'uShow') this.mesh.visible = v > 0.002 }
+  dispose() { this.gone = true; this.mesh.removeFromParent(); this.mesh.geometry.dispose() }
 }
 
 /** Zackenstern aus dem Comic: Tusche, Rot, Creme. Radius 1. */

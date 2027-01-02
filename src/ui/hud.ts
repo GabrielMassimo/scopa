@@ -76,7 +76,7 @@ export class Hud {
   focusHand() { this.hadFocus = true }
   /** Während der Auszählung treten die Zahlen zurück, die Show erzählt sie selbst. Hochkant weicht das Menü nach oben aus, sonst läge es auf ihrem Schild */
   counting(on: boolean) { this.el.toggleAttribute('data-zaehlt', on); this.arrange() }
-  spot(on: boolean) { this.el.toggleAttribute('data-auftritt', on); if (on) this.speech.clear() }
+  spot(on: boolean) { this.el.toggleAttribute('data-auftritt', on); this.menu.inert = on; if (on) this.speech.clear() }
   setNames(me: string, opponent: string) {
     this.names = [me, opponent]
     // Auf dem Block steht nur der Rufname: Nino, Rosalia, Turi

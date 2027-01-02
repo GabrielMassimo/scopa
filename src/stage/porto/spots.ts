@@ -12,8 +12,6 @@ export const HARBOUR = {
   beacon: [772, 250] as Spot,
   /** Schaukelnde Boote */
   boats: [{ x: 20, y: 330, w: 250, h: 120 }, { x: 772, y: 335, w: 254, h: 120 }, { x: -420, y: 325, w: 230, h: 120 }, { x: 1140, y: 330, w: 270, h: 120 }] as Box[],
-  /** Löffel auf dem Tellerrand: Ort im Bild des Gedecks (0..1), Drehpunkt im eigenen Bild, Größe und Drehung */
-  spoon: { at: [0.80, 0.55] as Spot, pivot: [0.5, 0.5] as Spot, size: 1, turn: 0 },
   /** Wasserlinie am Horizont und Oberkante der Kaimauer (y) */
   sea: 330, quay: 480,
 }

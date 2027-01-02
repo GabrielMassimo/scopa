@@ -17,6 +17,7 @@ import type { PlaceId } from '../stage/places.ts'
 import { Stage } from '../stage/stage.ts'
 import { createWorld } from '../stage/world.ts'
 import { Labels } from '../ui/labels.ts'
+import { handLift, rim } from './rim.ts'
 
 /** Kurz Luft holen, damit der Browser Bilder annimmt und die Ladeanzeige zeichnet */
 const breathe = () => new Promise((ok) => setTimeout(ok))
@@ -39,7 +40,7 @@ export async function setup(host: HTMLElement, level: QualityLevel, place: Place
   const cards = makeCards(tex, stage.clock), layout = new Layout()
   for (const c of cards) { c.root.position.set(0, -20, 0); stage.scene.add(c.root) }
   stage.clock.onTick((dt, t) => world.update(dt, t))
-  stage.onResize((w, h) => { layout.aspect = w / h; world.layout(w / h) })
+  stage.onResize((w, h) => { layout.aspect = w / h; layout.lift = handLift(h); world.layout(w / h) })
   // Bereitliegende Lichter für Effekte
   const lights = Array.from({ length: 2 }, () => { const l = new THREE.PointLight(0xffffff, 0, 14, 1.8); l.position.y = 3; stage.scene.add(l); return { l, own: Symbol('licht') } })
   let next = 0
@@ -52,10 +53,12 @@ export async function setup(host: HTMLElement, level: QualityLevel, place: Place
   const audio = createAudio(), jolt = world.jolt.bind(world)
   audio.setPlace(world.place); mark(world.place)
   world.jolt = (at, power) => { jolt(at, power); if (power >= 0.3) audio.play('cupRattle', { gain: 0.35 + 0.75 * Math.min(1, power), pan: -0.55, delay: 0.03 }) }
+  const mood = world.mood.bind(world)
+  world.mood = (level, dur = 0.5) => { mood(level, dur); rim.mood(level, dur) }
   return { stage, clock: stage.clock, cards, tex, layout, audio, world, labels: new Labels(stage, host), light }
 }
 /** Für die Farben der Schrift, die auf dem Tisch steht (css/hud.css) */
-const mark = (place: PlaceId) => { document.documentElement.dataset.ort = place }
+const mark = (place: PlaceId) => { document.documentElement.dataset.ort = place; rim.place(place) }
 /** Wechselt den Ort. Bilder, Programme und Effekte kommen beim ersten Mal nach, erst danach ruft `now` den Umbau. `now` bekommt die Funktion, die ihn von einem Bild zum nächsten ausführt */
 export async function travel(fx: Fx, place: PlaceId, now: (swap: () => void) => Promise<void> | void) {
   const { world, stage } = fx, { renderer, scene, rig, post } = stage
@@ -91,7 +94,7 @@ export async function warmUp(fx: Fx, first: GuestId = 'turi') {
   await fx.tex.upload((p) => report('memory', p))
   // Einmal mit Münzen und Waage zeichnen: Ihre Schatten brauchen eigene Programme. Danach jedes Programm einmal abfragen, sonst wartet das Spiel beim ersten Auftritt
   const { coins } = kitOf(fx), n = coins.count, probe = countShadows()
-  coins.count = 1; scene.add(coins, probe); fx.stage.stirred = true; fx.stage.step(0); coins.removeFromParent(); probe.removeFromParent(); coins.count = n
+  coins.count = 1; scene.add(coins, probe); fx.stage.stirred = true; fx.stage.step(0); coins.removeFromParent(); probe.removeFromParent(); coins.count = n; fx.stage.stirred = true
   const programs = (renderer.info.programs ?? []) as unknown as { isReady(): boolean; getUniforms(): unknown; getAttributes(): unknown }[]
   for (let i = 0; i < 60 && programs.some((p) => !p.isReady()); i++) await new Promise((ok) => setTimeout(ok, 50))
   for (const p of programs) { p.getUniforms(); p.getAttributes() }

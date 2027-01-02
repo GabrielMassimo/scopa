@@ -43,3 +43,14 @@ describe('Reststapel', () => {
     for (let i = 1; i < 40; i++) { expect(y[i]!.y).toBeGreaterThan(y[i - 1]!.y); expect(y[i]!.x).toBe(y[0]!.x); if (i % 6) expect(y[i]!.z).toBe(y[i - 1]!.z); else expect(y[i]!.z).toBeLessThan(y[i - 1]!.z) }
   })
 })
+
+describe('Eigene Hand', () => {
+  it.each(SHAPES.filter((s) => s < 0.6))('weicht dem Strich am iPhone aus und bleibt unter den Tischkarten (Format %s)', (aspect) => {
+    // Größter Wert aus handLift, auf dem kleinsten Handy mit Strich
+    const L = at(aspect), low = area(L.hand(0, 3, 0)); L.lift = (20 / 740) * 8.6
+    for (let i = 0; i < 3; i++) {
+      const h = area(L.hand(0, 3, i)); expect(low.b - h.b).toBeGreaterThan(0.1)
+      for (let n = 1; n <= 10; n++) for (const p of L.table(Array.from({ length: n }, (_, k) => k))) expect(overlap(h, area(p)), `${n} Karten auf dem Tisch`).toBeLessThan(0.02)
+    }
+  })
+})

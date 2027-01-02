@@ -28,7 +28,7 @@ export function renderSample(key: string): F[] {
 type Note = readonly [midi: number, eighths: number]
 /** Die zweite Reihe braucht nur der Hafen */
 type Chord = 'Dm' | 'Gm' | 'A' | 'F' | 'B' | 'C' | 'Es'
-  | 'Cm' | 'D' | 'G' | 'Am' | 'As'
+  | 'Cm' | 'D' | 'G' | 'Am' | 'As' | 'Em' | 'D7'
 export interface Bar { tune: readonly Note[]; chords: readonly [Chord, Chord] }
 /** Erster Teil: dreht sich um d, mit der neapolitanischen Wendung über es */
 const PART_A: readonly Bar[] = [
@@ -76,11 +76,11 @@ const SICILIANA_B: readonly Bar[] = [
 ]
 export const VOICING: Record<Chord, readonly number[]> = {
   Dm: [57, 62, 65], Gm: [58, 62, 67], A: [57, 61, 64], F: [57, 60, 65], B: [58, 62, 65], C: [55, 60, 64], Es: [58, 63, 67],
-  Cm: [55, 60, 63], D: [57, 62, 66], G: [59, 62, 67], Am: [57, 60, 64], As: [56, 60, 63],
+  Cm: [55, 60, 63], D: [57, 62, 66], G: [59, 62, 67], Am: [57, 60, 64], As: [56, 60, 63], Em: [55, 59, 64], D7: [57, 60, 66],
 }
 export const ROOTS: Record<Chord, readonly [number, number]> = {
   Dm: [38, 45], Gm: [43, 38], A: [45, 40], F: [41, 48], B: [46, 41], C: [48, 43], Es: [39, 46],
-  Cm: [48, 43], D: [38, 45], G: [43, 38], Am: [45, 40], As: [44, 39],
+  Cm: [48, 43], D: [38, 45], G: [43, 38], Am: [45, 40], As: [44, 39], Em: [40, 47], D7: [38, 45],
 }
 /** Zweite Stimme: nächster Akkordton mindestens eine kleine Terz tiefer */
 const under = (m: number, c: Chord) => { for (let d = 3; d < 10; d++) if (VOICING[c].some((v) => (v - m + d) % 12 === 0)) return m - d; return m - 12 }
@@ -88,7 +88,8 @@ const under = (m: number, c: Chord) => { for (let d = 3; d < 10; d++) if (VOICIN
 export interface PutOptions { midi?: number; pan?: number; hold?: number; rate?: number }
 /** Setzt einen Klang: Zeit in Achteln ab Taktanfang, Probe, Lautstärke */
 export type Put = (at: number, key: string, gain: number, o?: PutOptions) => void
-export interface Memory { pass: number; part: number; bar: number; length: number }
+/** `due`: Ab wann (Sekunden) ein seltenes Geräusch wieder kommen darf */
+export interface Memory { pass: number; part: number; bar: number; length: number; due?: Record<string, number> }
 export interface Score {
   /** Sekunden je Achtel */
   eighth: number
@@ -210,7 +211,7 @@ export const SCORES: Record<Exclude<Mood, 'aus'>, Score> = {
   },
   // Volle Tarantella
   finale: {
-    eighth: 0.139, tone: 16000, level: 0.95, fadeIn: 0.12,
+    eighth: 0.139, tone: 16000, level: 1.6, fadeIn: 0.12,
     bar(n, put, r) {
       const form = [PART_A, PART_A, PART_B, PART_B, null, PART_A, PART_B] as const
       // Acht Takte je Abschnitt, das Zwischenspiel hat vier

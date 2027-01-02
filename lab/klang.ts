@@ -3,6 +3,7 @@ import { type Mood, type SoundName, createAudio } from '../src/audio/audio.ts'
 import { type F, SR, copy, filter, loudness, peakOf, toDb } from '../src/audio/dsp.ts'
 import { idFor, recipeFor } from '../src/audio/keys.ts'
 import { type Cue, type Plan, bufferFor, renderCues, renderMusic } from '../src/audio/offline.ts'
+import { PARTS } from '../src/audio/moments.ts'
 import { NAMES } from '../src/audio/recipes.ts'
 import { PLACES, type PlaceId } from '../src/stage/places.ts'
 
@@ -19,8 +20,9 @@ const GROUPS: [string, SoundName[]][] = [
   ['Bildkarten', ['royal']],
   ['Nehmen', ['sum', 'whoosh', 'heartbeat']],
   ['Settebello', ['settebelloRisk', 'settebelloMelt', 'settebelloHit']],
-  ['Scopa', ['scopaCharge', 'scopaHit', 'cardStorm', 'letterSlam', 'eruption', 'cheer']],
-  ['Auszählen und Schluss', ['countTick', 'countWin', 'scaleTip', 'drumroll', 'stamp', 'winFanfare', 'loseCadence']],
+  ['Scopa', ['scopaCharge', 'scopaHit', 'cardStorm', 'letterSlam', 'eruption']],
+  ['Musik der großen Momente', [...PARTS]],
+  ['Auszählen und Schluss', ['countTick', 'countWin', 'scaleTip', 'drumroll', 'stamp', 'loseCadence']],
   ['Oberfläche', ['uiTap', 'uiOpen']],
 ]
 for (const [title, names] of GROUPS) {
@@ -44,7 +46,7 @@ $('scenes').append(
   button('Karte ablegen', () => { audio.play('cardFlick'); audio.play('cardLand', { delay: 0.38 }) }),
   button('Nehmen', () => { audio.play('cardLand', { gain: 1.1, rate: 0.85 }); [1, 1.09, 1.18, 1.5].forEach((rate, n) => audio.play('sum', { gain: n === 3 ? 0.8 : 0.45, rate, delay: 0.32 + n * 0.117 })); audio.play('whoosh', { gain: 0.5, delay: 1.05 }); audio.play('cardLand', { gain: 0.95, rate: 0.86, delay: 1.45 }) }),
   button('Settebello ganz', () => { audio.play('cardLand', { gain: 1.2, rate: 0.85 }); audio.play('settebelloMelt'); [0, 2, 4, 7, 9, 11, 12].forEach((n, k) => audio.play('coin', { gain: 0.62 + k * 0.05, rate: 0.84 * 2 ** (n / 12), delay: 0.88 + k * 0.1 })); audio.play('settebelloHit', { delay: 2.27 }); audio.play('coinShower', { gain: 0.7, delay: 2.59 }) }),
-  button('Scopa ganz', () => { audio.play('scopaCharge', { rate: 1.5 / 1.1, delay: 0.05, gain: 0.9 }); audio.play('heartbeat', { gain: 0.9, delay: 0.34 }); audio.play('heartbeat', { gain: 1.1, rate: 1.05, delay: 0.8 }); audio.play('scopaHit', { delay: 1.15 }); audio.play('cardStorm', { delay: 1.28 }); audio.play('eruption', { delay: 1.44 }); [0, 1, 2, 3, 4].forEach((i) => audio.play('letterSlam', { gain: i === 4 ? 1.15 : 0.8, rate: i === 4 ? 0.8 : 0.92 + i * 0.05, delay: 2.21 + i * 0.27 })); audio.play('cheer', { delay: 3.41 }) }),
+  button('Scopa ganz', () => { audio.play('scopaOpen'); audio.play('scopaCharge', { rate: 1.5 / 1.1, delay: 0.05, gain: 0.9 }); audio.play('heartbeat', { gain: 0.9, delay: 0.34 }); audio.play('heartbeat', { gain: 1.1, rate: 1.05, delay: 0.8 }); audio.play('scopaHit', { delay: 1.15 }); audio.play('scopaTheme', { delay: 1.15 }); audio.play('cardStorm', { delay: 1.28 }); audio.play('eruption', { delay: 1.44 }); [0, 1, 2, 3, 4].forEach((i) => audio.play('letterSlam', { gain: i === 4 ? 1.15 : 0.8, rate: i === 4 ? 0.8 : 0.92 + i * 0.05, delay: 2.21 + i * 0.27 })); audio.play('scopaClose', { delay: 3.29 }); audio.play('stamp', { gain: 0.8, delay: 5.37 }) }),
   button('Aufwärts zählen', () => { [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26].forEach((n, k) => audio.play('countTick', { rate: 2 ** (n / 12), delay: k * 0.09 })); audio.play('countWin', { delay: 1.15 }) }),
   button('Geben', () => { audio.play('shuffle'); for (let n = 0; n < 10; n++) audio.play('deal', { delay: 1.7 + n * 0.1, pan: n % 2 ? 0.3 : -0.3 }) }),
 )
@@ -53,7 +55,7 @@ $('scenes').append(
 /** Der Begrenzer braucht am Anfang einen Moment, bis er eingeschwungen ist (im Spiel läuft er längst) */
 const SETTLE = 0.6
 const channels = (b: AudioBuffer, skip = SETTLE): F[] => [0, 1].map((c) => b.getChannelData(c).slice(Math.round(skip * SR)))
-const LENGTH: Partial<Record<SoundName, number>> = { scopaHit: 6, settebelloHit: 6.5, eruption: 6.5, winFanfare: 7.2, loseCadence: 5.5 }
+const LENGTH: Partial<Record<SoundName, number>> = { scopaHit: 6, settebelloHit: 6.5, eruption: 6.5, winTheme: 7.2, loseCadence: 5.5 }
 const single = (name: SoundName, variant = 0, at: PlaceId = place) => renderCues([{ name, variant, place: at, at: SETTLE + 0.02 }], SETTLE + (LENGTH[name] ?? 4.5))
 
 export function fft(re: Float64Array, im: Float64Array) {
@@ -111,7 +113,7 @@ async function show(name: SoundName) {
 }
 
 const klang = {
-  NAMES, audio,
+  NAMES: [...NAMES, ...PARTS], audio,
   variants: (n: SoundName, p: PlaceId = place) => recipeFor(n, p).variants ?? 1,
   level: (n: SoundName, p: PlaceId = place) => recipeFor(n, p).level,
   measure: async (n: SoundName, v = 0, p: PlaceId = place) => figures(channels(await single(n, v, p))),

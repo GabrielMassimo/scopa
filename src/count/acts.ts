@@ -10,7 +10,7 @@ import { PRIMIERA } from '../game/score.ts'
 import { BOTH, DUSK, type Kit, LIT, sideOf, type Stand, tone, V } from './kit.ts'
 import { Counter, word } from './letters.ts'
 import { CREAM, NIGHT, OCHRE, PETROL, RED, VELVET, WINE } from './paint.ts'
-import { Balance, Rays, Ribbon, SCALES, Spot } from './props.ts'
+import { Balance, bowlAt, Rays, Ribbon, SCALES, Spot } from './props.ts'
 
 export type Act = (k: Kit, line: ScoreLine) => Promise<void>
 type Pair<T> = [T, T]
@@ -51,7 +51,7 @@ class Tower {
 export const carte: Act = async (k, line) => {
   const [n0, n1] = both((p) => line.cards[p].length), most = Math.max(n0, n1), { wide, ui } = k, cx = k.w / 2
   const cards = both((p) => k.cardsOf(line.cards[p])), win = winnerOf(line)
-  const tall = wide ? k.h * 0.118 : Math.min(k.w * 0.195, k.h * 0.09), foot = ui.foot - (wide ? 10 : tall * 0.56), dx = wide ? Math.min(160, k.w * 0.15, k.h * 0.21) : k.w * 0.315, ground = both((p) => k.board.ground(cx + dx * sideOf(p), foot)), unit = k.board.px(ground[0])
+  const tall = wide ? k.h * 0.118 : Math.min(k.w * 0.195, k.h * 0.09), foot = ui.foot - tall * (wide ? 0.6 : 0.56), dx = wide ? Math.min(160, k.w * 0.15, k.h * 0.21) : k.w * 0.255, ground = both((p) => k.board.ground(cx + dx * sideOf(p), foot)), unit = k.board.px(ground[0])
   const size = tall / unit, gap = Math.min(0.2 * size, (foot - ui.top - (wide ? 22 : 8)) / (21 * 0.88 * unit)), towers = both((p) => new Tower(p, ground[p], gap, size))
   const stackAt = both((p) => k.board.ground(cx + sideOf(p) * ui.big * (wide ? 0.76 : 0.69), wide ? ui.foot - 6 : ui.name + ui.r * 2.4)), small = (wide ? ui.big * 1.24 : ui.big * 1.19) / unit
   const stack = (p: Player, i: number) => pose(stackAt[p].x, rest + i * 0.0145 * small, stackAt[p].z, { faceDown: true, yaw: sideOf(p) * -0.05, scale: small })
@@ -69,9 +69,9 @@ export const carte: Act = async (k, line) => {
   let t = 0.16
   for (let i = 1; i <= most; i++) { land.push(t); t += tense && i >= 17 && i <= 20 ? (i === 20 ? 0.54 : 0.13 + (i - 17) * 0.065) : i > 20 ? 0.055 : lerp(0.11, 0.046, clamp(i / 9)) }
   const tape = tense ? new Ribbon(wide ? (cx - ui.digit.x - 74) * 1.66 / unit : 5) : null, mark = tense ? word('21', 'creme') : null, line21 = towers[0].top(21).add(V(-towers[0].base.x, 0, 0)).addScaledVector(k.board.out, 0.12), face = k.sign.group.quaternion.clone()
-  if (tape && mark) { for (const o of [tape.mesh, mark]) { o.position.copy(line21); o.quaternion.copy(face); k.set.add(o) } mark.position.addScaledVector(k.board.up, -0.33); mark.scale.setScalar(0.001) }
+  if (tape && mark) { for (const o of [tape.mesh, mark]) { o.position.copy(line21); o.quaternion.copy(face); k.set.add(o) } mark.position.addScaledVector(k.board.up, -0.33); mark.visible = false }
   const off = k.onTick((dt) => { for (const p of BOTH) towers[p].tick(dt); tape?.u('uT', k.fx.clock.time % 50) })
-  if (tape && mark) k.at(land[Math.min(9, land.length - 1)]!, () => { k.sfx('whoosh', { gain: 0.4, rate: 1.4 }); void k.track(k.tween(0.32, (u) => { tape.u('uShow', outCubic(u)); mark.scale.setScalar(0.3 * outBack(u)) })) })
+  if (tape && mark) k.at(land[Math.min(9, land.length - 1)]!, () => { k.sfx('whoosh', { gain: 0.4, rate: 1.4 }); mark.visible = true; void k.track(k.tween(0.32, (u) => { tape.u('uShow', outCubic(u)); mark.scale.setScalar(0.3 * outBack(u)) })) })
   if (tense) {
     void k.wait(land[15]!).then(() => k.near(wide ? 1.05 : 1.04, 1.1, 0, k.h * 0.42, inOutSine))
     k.at(land[17]! - 0.05, () => k.sfx('heartbeat', { rate: 1.15 })); k.at(land[19]! + 0.1, () => k.sfx('heartbeat', { rate: 1.05, gain: 1.2 }))
@@ -98,7 +98,7 @@ export const carte: Act = async (k, line) => {
   }
   await Promise.all(BOTH.flatMap((p) => Array.from({ length: cards[p].length }, (_, i) => {
     const c = cards[p][cards[p].length - 1 - i]!, slow = tense && i >= 17 && i <= 20, dur = slow ? 0.36 : 0.24
-    return k.go(c, () => towers[p].pose(i), { delay: Math.max(0, land[i]! - dur), dur, ease: slow ? inCubic : inQuad, arc: 0.35 + i * gap * 0.3, bend: 0.5 }).then(() => {
+    return k.go(c, () => towers[p].pose(i), { delay: Math.max(0, land[i]! - dur), dur, ease: slow ? inCubic : inQuad, arc: wide ? 0.9 + i * gap * 0.5 : 0.35 + i * gap * 0.3, bend: 0.5 }).then(() => {
       const w = towers[p]; k.follow(c, () => w.pose(i)); c.bend(0); c.u.uTone.value = k.lit(w.pose(i).pos); w.wob = Math.min(1, w.wob + (slow ? 0.9 : 0.35))
       k.counters[p].set(i + 1, slow ? 0.26 : 0.1)
       k.sfx('countTick', { rate: tone(Math.floor(i * 0.62)), pan: sideOf(p) * 0.4, gain: slow ? 1.2 : 0.75 })
@@ -122,44 +122,60 @@ export const carte: Act = async (k, line) => {
   if (tense) void k.near(1, 0.5)
   off(); tape?.dispose(); mark?.removeFromParent()
 }
-/** Der niedrigere Turm sackt in sich zusammen */
+/** Der niedrigere Turm sackt in sich zusammen. Nur die oberste Karte überschlägt sich, die anderen hätten dafür keinen Platz. Ihr Bogen ist so hoch wie sie lang ist, so bleibt sie dabei über der nächsten */
 function crumble(k: Kit, cards: CardView[], w: Tower) {
   const n = cards.length
   k.sfx('wood', { gain: 0.8 }); for (let i = 0; i < 5; i++) k.at(0.1 + i * 0.07, () => k.sfx('cardLand', { gain: 0.7 - i * 0.08, rate: 0.9 + i * 0.06, pan: sideOf(w.p) * 0.5 }))
   cards.forEach((c, j) => {
     const i = n - 1 - j, a = rnd(0, Math.PI * 2), r = rnd(0.05, 0.62), y = c.root.position.y, dur = 0.16 + 0.36 * Math.sqrt(y / 3)
-    const to = pose(w.base.x + Math.cos(a) * r, rest + i * 0.017, w.base.z + Math.sin(a) * r * 0.8 - 0.1, { yaw: rnd(-3, 3), pitch: rnd(-0.03, 0.03), roll: rnd(-0.04, 0.04), scale: w.size })
-    void k.track(k.go(c, to, { delay: rnd(0, 0.05) + i * 0.005, dur, ease: inQuad, flip: i % 4 === 0 ? 1 : 0, bend: rnd(-0.5, 0.5), each: (t) => { c.u.uTone.value = LIT * (1 - 0.5 * t) } }).then(() => { c.bend(0) }))
+    const top = i === n - 1, to = pose(w.base.x + Math.cos(a) * r, rest + i * 0.017, w.base.z + Math.sin(a) * r * 0.8 - 0.1, { yaw: rnd(-3, 3), pitch: rnd(-0.03, 0.03), roll: rnd(-0.04, 0.04), scale: w.size })
+    void k.track(k.go(c, to, { delay: rnd(0, 0.05) + i * 0.005, dur, ease: inQuad, arc: top ? 1.62 * w.size : 0, flip: top ? 1 : 0, bend: rnd(-0.5, 0.5), each: (t) => { c.u.uTone.value = LIT * (1 - 0.5 * t) } }).then(() => { c.bend(0) }))
   })
   k.at(0.26, () => { k.hitAt(w.base, 0.4, 0.14); k.dust(w.base, 9, 1.05, 0.3) })
 }
 
 // ---------- ORI: die Waage ----------
+/** So weit lehnen sich die Karten in der Schale zurück */
+const LEAN = 0.1
+/** Fächer in der Waagschale, gemessen vom Haken der Schale. Jede Karte steckt ganz vor den Stangen und berührt das Blech höchstens mit einer Ecke */
+export function bowlFan(n: number, size: number): { x: number; y: number; z: number; a: number }[] {
+  const step = n > 1 ? Math.min(0.2, 1 / (n - 1)) : 0, half = 0.81 * size, up = half + 0.1
+  const list = Array.from({ length: n }, (_, i) => { const a = (i - (n - 1) / 2) * step; return { x: Math.sin(a) * up, y: Math.cos(a) * up * Math.cos(LEAN), z: 0.16 - Math.cos(a) * up * Math.sin(LEAN) + half * Math.sin(LEAN) + i * 0.014, a } })
+  // Die tiefste Ecke bestimmt, wie hoch der ganze Fächer steckt
+  let low = 0
+  for (const c of list) for (const s of [-0.5, 0.5]) {
+    const x = c.x - Math.sin(c.a) * half + Math.cos(c.a) * s * size, v = -Math.cos(c.a) * half - Math.sin(c.a) * s * size
+    low = Math.max(low, bowlAt(Math.hypot(x, c.z - v * Math.sin(LEAN))) + 0.02 - c.y - v * Math.cos(LEAN))
+  }
+  return list.map((c) => ({ ...c, y: c.y + low - SCALES.drop }))
+}
 export const ori: Act = async (k, line) => {
   const cards = both((p) => k.cardsOf(line.cards[p])), all = [...cards[0], ...cards[1]], { wide, ui } = k, win = winnerOf(line)
-  const arm = wide ? 1.7 : 1.24, high = ui.foot - ui.top - (wide ? 4 : 0), stand = k.stand(0, ui.foot - (wide ? 4 : 22), wide ? 24 : 20, Math.min(high / (4.15 * 0.95), (k.w - 14) / (2 * (arm + 1.02)))), bal = new Balance(arm), size = wide ? 0.62 : 0.56, sent = new Set<CardView>()
-  // Alles außer den Ori fliegt vom Tisch
-  void k.clearStage(all, { dur: 0.34, step: 0.006 }); k.sfx('whoosh', { gain: 0.7 })
+  const arm = wide ? 1.7 : 1.24, high = ui.foot - ui.top - (wide ? 4 : 0), view = wide ? 24 : 20, bal = new Balance(arm), size = wide ? 0.62 : 0.56, sent = new Set<CardView>()
+  const stand = k.stand(0, ui.foot - (wide ? 4 : 22), view, Math.min(high / (4.15 * 0.95), (k.w - 14) / (2 * (arm + 1.02))), SCALES.foot * 1.15)
+  bal.shift.copy(stand.shift)
+  // Alles außer den Ori fliegt vom Tisch, bevor die Waage aufklappt
+  void k.clearStage(all, { dur: 0.28, step: 0.003 }); k.sfx('whoosh', { gain: 0.7 })
   all.forEach((c, i) => {
     if (c.root.position.y < -10) k.fresh(c, pose(sideOf(i < cards[0].length ? 0 : 1) * 4, 1, 0.6))
-    // Sie rücken an den Rand und warten auf ihren Auftritt
-    const p: Player = i < cards[0].length ? 0 : 1, j = p === 0 ? i : i - cards[0].length, n = cards[p].length, u = j - (n - 1) / 2
-    void k.go(c, stand.facing(sideOf(p) * arm + u * 0.24, 1.75 - Math.abs(u) * 0.05, -0.75 + j * 0.03, { scale: size, roll: -u * 0.1 }), { delay: i * 0.01, dur: 0.44, ease: outCubic, each: (t) => { c.u.uTone.value = lerp(c.u.uTone.value, LIT, t) } })
+    // Sie warten über den Schalen auf ihren Auftritt, vor dem Balken und unter dem Schild
+    const p: Player = i < cards[0].length ? 0 : 1, j = p === 0 ? i : i - cards[0].length, n = cards[p].length, u = j - (n - 1) / 2, step = Math.min(0.24, 1.5 / Math.max(1, n - 1))
+    void k.go(c, stand.facing(sideOf(p) * arm + u * step, 3.55 - size * 0.81 - Math.abs(u) * step * 0.1, 0.45 + j * 0.02, { scale: size, roll: -u * step * 0.3 }), { delay: i * 0.006, dur: 0.34, ease: outCubic, each: (t) => { c.u.uTone.value = lerp(c.u.uTone.value, LIT, t) } })
   })
   void k.announce('Ori', 'Wer hat mehr Münzen?', NIGHT)
   k.numbers([0, 0])
-  // Die Waage klappt auf wie im Bilderbuch und setzt schwer auf
-  k.set.add(bal.group); stand.put(bal.group, 1); bal.group.visible = false
+  // Die Waage schießt aus ihrem Fuß hoch wie im Aufklappbuch und setzt schwer auf. Hinter den wartenden Karten, sie streift keine
+  k.set.add(bal.group); stand.put(bal.group); bal.group.visible = false
   const off = k.onTick((dt) => { bal.update(dt) })
-  await k.wait(0.2)
+  await k.wait(0.28)
   bal.group.visible = true
-  await k.tween(0.34, (t) => { stand.put(bal.group, 1 - outBack(t)) })
-  k.sfx('stamp', { gain: 0.6, rate: 1.2 }); bal.push(0.9); k.hitAt(stand.base, 0.5, 0.22); k.dust(stand.base, 8, 1.1, 0.2)
+  await k.tween(0.34, (t) => { stand.put(bal.group).scale.multiplyScalar(Math.max(0.001, outBack(t))) })
+  k.sfx('stamp', { gain: 0.6, rate: 1.2 }); bal.push(0.9); k.hitAt(stand.foot, 0.5, 0.22); k.dust(stand.foot, 8, 1.1, 0.2)
 
-  const lift: Pair<number> = [0, 0]
+  const lift: Pair<number> = [0, 0], fans = both((p) => bowlFan(cards[p].length, size)), upright = view * Math.PI / 180 - LEAN
   const slot = (p: Player, i: number) => () => {
-    const n = cards[p].length, step = n > 1 ? Math.min(0.2, 1.08 / (n - 1)) : 0, a = (i - (n - 1) / 2) * step, R = 1.24 * size / 0.56, pan = bal.pans[p]
-    return stand.facing(pan.position.x + Math.sin(pan.rotation.z) * 1.4 + Math.sin(a) * R, pan.position.y - SCALES.drop + 0.12 + size * 0.79 - R + Math.cos(a) * R + lift[p] * (1 + 0.4 * Math.sin(i * 2.1)), 0.1 + i * 0.03, { roll: -a + lift[p] * Math.sin(i * 5.3) * 0.5, scale: size })
+    const pan = bal.pans[p], f = fans[p][i]!, w = pan.rotation.z, y = f.y + lift[p] * (1 + 0.4 * Math.sin(i * 2.1))
+    return stand.facing(pan.position.x + f.x * Math.cos(w) - y * Math.sin(w), pan.position.y + f.x * Math.sin(w) + y * Math.cos(w), f.z, { tilt: upright, roll: w - f.a + lift[p] * Math.sin(i * 5.3) * 0.5, scale: size })
   }
   // Abwechselnd in die Schalen, bei jeder Karte schwingt der Balken
   const order: [Player, number][] = []
@@ -167,7 +183,7 @@ export const ori: Act = async (k, line) => {
   const have: Pair<number> = [0, 0], beat = Math.min(0.1, 0.7 / Math.max(1, order.length))
   await Promise.all(order.map(([p, i], j) => {
     const last = j === order.length - 1, c = cards[p][i]!, f = slot(p, i), delay = j * beat + (last ? 0.12 : 0)
-    return k.at(delay, () => { sent.add(c) }).then(() => k.go(c, f, { dur: 0.32, ease: inQuad, arc: 0.7 })).then(() => {
+    return k.at(delay, () => { sent.add(c) }).then(() => k.go(c, f, { dur: 0.32, ease: inQuad, arc: 0.3 })).then(() => {
       k.follow(c, f); have[p]++; k.counters[p].set(have[p], 0.2)
       bal.push(sideOf(p) * 0.85); bal.tip(clamp((have[1] - have[0]) * 0.07, -0.2, 0.2))
       k.sfx('coin', { rate: 0.8 + have[p] * 0.06, pan: sideOf(p) * 0.5 }); k.sfx('countTick', { rate: tone(j), gain: 0.7 })
@@ -184,7 +200,7 @@ export const ori: Act = async (k, line) => {
     await k.wait(0.12)
     at.copy(pan()); k.pow({ ...stand.facing(0, 0), pos: at.clone().addScaledVector(k.board.out, -0.5) }, wide ? 1.5 : 1.15)
     k.verdict(win, `Schwerer: ${k.pointText(win, line.points[win])}`); k.sfx('stamp', { gain: 0.8 })
-    k.hitAt(stand.base, 0.5, 0.3)
+    k.hitAt(stand.foot, 0.5, 0.3)
     // Die leichte Schale schnellt hoch, ihre Karten hüpfen
     void k.track(k.tween(0.5, (t) => { lift[lose] = 0.42 * Math.sin(Math.PI * Math.min(1, t * 1.05)) }).then(() => { lift[lose] = 0 }))
     cards[lose].forEach((c) => { void k.track(k.tween(0.4, (t) => { c.u.uTone.value = LIT * (1 - 0.5 * t) })) })
@@ -199,11 +215,11 @@ export const ori: Act = async (k, line) => {
   leftover = { bal, off, stand }
 }
 let leftover: { bal: Balance; off: () => void; stand: Stand } | null = null
-/** Waage wieder zuklappen, falls sie noch steht */
+/** Waage wieder in ihren Fuß zurückfahren, falls sie noch steht */
 export function foldBalance(k: Kit) {
   if (!leftover) return
   const { bal, off, stand } = leftover; leftover = null
-  void k.track(k.tween(0.26, (t) => { stand.put(bal.group, t * 1.03) }, inQuad).then(() => { off(); bal.group.removeFromParent() }))
+  void k.track(k.tween(0.26, (t) => { stand.put(bal.group).scale.multiplyScalar(Math.max(0.001, 1 - t)); bal.group.visible = t < 0.96 }, inQuad).then(() => { off(); bal.group.removeFromParent() }))
 }
 /** Falls die Show zwischendrin endet */
 export function resetActs() { leftover?.off(); leftover?.bal.group.removeFromParent(); leftover = null }
@@ -218,16 +234,17 @@ export const settebello: Act = async (k, line) => {
   k.numbers(null); k.fx.world.mood(0.2, 0.4)
   // Alles stürzt in einem Wirbel zusammen, übrig bleibt eine verdeckte Karte
   foldBalance(k); k.sfx('whoosh')
-  const C = stand.at(0, mid, 0), swirl = [...k.seen].filter((c) => c !== card && c.root.position.y > -10)
+  // Erst hüpfen alle aus den Schalen, auch die Sieben selbst, und die Waage verschwindet unter ihnen. Die vorderen zuerst, so springt keine durch die andere
+  const hop = 0.8, C = stand.at(0, mid, 0), near = (c: CardView) => c.root.position.dot(k.board.out), swirl = [...k.seen].filter((c) => c !== card && c.root.position.y > -10).sort((a, b) => near(b) - near(a))
   swirl.forEach((c, i) => {
     const a = c.pose, r0 = Math.hypot(a.pos.x - C.x, a.pos.z - C.z), a0 = Math.atan2(a.pos.z - C.z, a.pos.x - C.x); k.halt(c); const run = k.run(c)
     void k.track(k.tween(0.4 + i * 0.01, (t) => {
       const e = inQuad(t), r = r0 * (1 - e), w = a0 + e * 5
-      c.root.position.set(C.x + Math.cos(w) * r, lerp(a.pos.y, C.y, e), C.z + Math.sin(w) * r); c.root.quaternion.copy(a.quat).premultiply(new THREE.Quaternion().setFromAxisAngle(RY, -e * 5)); c.root.scale.setScalar(a.scale * (1 - e * 0.9))
+      c.root.position.set(C.x + Math.cos(w) * r, lerp(a.pos.y, C.y, e), C.z + Math.sin(w) * r).addScaledVector(k.board.out, hop * Math.sin(Math.PI * outQuad(t))); c.root.quaternion.copy(a.quat).premultiply(new THREE.Quaternion().setFromAxisAngle(RY, -e * 5)); c.root.scale.setScalar(a.scale * (1 - e * 0.9))
     }).then(() => { if (k.run(c) === run) k.park(c) }))
   })
   if (card.root.position.y < -10) k.fresh(card, stand.facing(0, 3, 0, { down: true, scale: 0.4 }))
-  await k.go(card, stand.facing(0, mid, 0, { down: true, scale: 0.4 }), { dur: 0.36, ease: inQuad, spin: 1, each: (t) => { spot.k = smooth(0.5, 1, t); card.u.uTone.value = lerp(LIT, bright, t) } })
+  await k.go(card, stand.facing(0, mid, 0, { down: true, scale: 0.4 }), { dur: 0.36, ease: inQuad, spin: 1, each: (t) => { card.root.position.addScaledVector(k.board.out, hop * Math.sin(Math.PI * outQuad(t))); spot.k = smooth(0.5, 1, t); card.u.uTone.value = lerp(LIT, bright, t) } })
   k.sfx('stamp', { gain: 0.5, rate: 0.8 }); k.sfx('drumroll', { rate: 1.2 })
   void k.near(wide ? 1.08 : 1.07, 1.5, 0, k.h * 0.55, inOutSine)
 
@@ -244,7 +261,8 @@ export const settebello: Act = async (k, line) => {
   // Aufdecken: ein Atemzug Stille, dann der Schlag
   const open = stand.facing(0, mid, 0.35, { scale: 1.06 }), from = card.pose, turn = new THREE.Quaternion()
   await k.wait(0.1)
-  await k.tween(0.2, (t) => { card.root.position.lerpVectors(from.pos, open.pos, t); card.root.scale.setScalar(lerp(from.scale, open.scale, t)); card.root.quaternion.copy(open.quat).multiply(turn.setFromAxisAngle(RZ, Math.PI * (1 - t))) }, outQuad)
+  // Beim Wenden kommt sie dem Betrachter entgegen, sonst schnitte die hintere Kante in den Tisch
+  await k.tween(0.2, (t) => { card.root.position.lerpVectors(from.pos, open.pos, t).addScaledVector(k.board.out, 0.6 * stand.size * Math.sin(Math.PI * t)); card.root.scale.setScalar(lerp(from.scale, open.scale, t)); card.root.quaternion.copy(open.quat).multiply(turn.setFromAxisAngle(RZ, Math.PI * (1 - t))) }, outQuad)
   // So groß, dass die Strahlen dem Gegner bis knapp unters Kinn reichen
   const at = stand.at(0, mid, 0), reach = (ui.foot - (wide ? 24 : 8) - tall * 0.6 - k.h * (wide ? 0.26 : 0.235)) / k.board.px(at) * 0.86, offRays = k.onTick((dt) => { rays.group.rotateZ(dt * 0.4) })
   void k.track(k.tween(0.34, (t) => { rays.group.scale.setScalar(Math.max(0.001, reach * lerp(outCubic(t), outBack(t), 0.4))); spot.k = Math.max(0, 1 - t * 5) }))

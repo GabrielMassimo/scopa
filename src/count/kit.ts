@@ -1,7 +1,8 @@
 // Werkzeug der Auszählung: feste Kamera als Zeichenbrett, Karten bewegen, Zählwerke, Schild, Überspringen, Aufräumen.
 import * as THREE from 'three'
 import type { SoundName } from '../audio/audio.ts'
-import type { CardView, Pose } from '../cards/card.ts'
+import { type CardView, keepAbove, type Pose } from '../cards/card.ts'
+import { rest } from '../cards/layout.ts'
 import { type Ease, inBack, inCubic, inOutCubic, inQuad, linear, outBack, outCubic } from '../core/ease.ts'
 import { clamp, lerp, rnd } from '../core/util.ts'
 import type { Fx } from '../fx/context.ts'
@@ -65,12 +66,16 @@ export class Stand {
   readonly quat: THREE.Quaternion
   readonly base: THREE.Vector3
   readonly size: number
+  /** Die Stelle auf der Tischplatte, auf der die Bühne im Bild steht */
+  readonly foot: THREE.Vector3
   private face: THREE.Quaternion
-  constructor(board: Board, base: THREE.Vector3, view: number, size = 1) {
-    this.base = base; this.size = size
+  constructor(board: Board, base: THREE.Vector3, view: number, size = 1, foot = base) {
+    this.base = base; this.size = size; this.foot = foot
     this.quat = new THREE.Quaternion().setFromAxisAngle(X, -(board.pitch - view) * RAD)
     this.face = new THREE.Quaternion().setFromAxisAngle(X, (90 - board.pitch) * RAD)
   }
+  /** Weg des Schattens zurück zum Tisch: Er fällt, als stünde alles auf der Platte */
+  get shift() { return this.foot.clone().sub(this.base) }
   at(x: number, y: number, z = 0) { return V(x, y, z).multiplyScalar(this.size).applyQuaternion(this.quat).add(this.base) }
   /** Lage einer Karte, die gerade in die Kamera schaut */
   facing(x: number, y: number, z = 0, o: FaceOptions = {}): Pose {
@@ -172,8 +177,12 @@ export class Kit {
   sideX(p: Player) { const x = this.ui.digit.x; return p === 0 ? x : this.w - x }
   /** Pixel von oben links in Einheiten der Anzeige */
   px(x: number, y: number, z = 0) { return V(x - this.w / 2, this.h / 2 - y, z) }
-  /** Schräge Bühne, deren Fuß bei diesem Bildpunkt steht (x ab Bildmitte). `size` in Bildpunkten je Einheit, `lift` hebt sie vom Tisch, ohne dass sich das Bild ändert */
-  stand(x: number, y: number, view: number, size: number, lift = 0) { const at = this.board.ground(this.w / 2 + x, y, lift); return new Stand(this.board, at, view, size / this.board.px(at)) }
+  /** Schräge Bühne, deren Fuß bei diesem Bildpunkt steht (x ab Bildmitte). `size` in Bildpunkten je Einheit. `deep`: Halbmesser des Fußes in Einheiten der Bühne.
+   *  Seine hintere Hälfte läge wegen der Schräge in der Tischplatte. Deshalb rückt die Bühne genau so weit auf die Kamera zu, dass er frei steht, im Bild ändert sich dadurch nichts */
+  stand(x: number, y: number, view: number, size: number, deep = 0) {
+    const foot = this.board.ground(this.w / 2 + x, y), lift = deep * size / this.board.px(foot) * Math.sin(Math.abs(this.board.pitch - view) * RAD), at = this.board.ground(this.w / 2 + x, y, lift)
+    return new Stand(this.board, at, view, size / this.board.px(at), foot)
+  }
   private fit() {
     const rig = this.fx.stage.rig, D = 5, u = this.ui
     this.board = new Board(rig.shotFor('spiel'), this.w, this.h)
@@ -301,7 +310,7 @@ export class Kit {
       q.slerpQuaternions(a.quat, b.quat, clamp(k))
       if (o.spin) q.premultiply(turn.setFromAxisAngle(up, o.spin * Math.PI * 2 * (o.away ? k : k - 1)))
       if (o.flip) q.multiply(turn.setFromAxisAngle(side, o.flip * Math.PI * 2 * k))
-      r.quaternion.copy(q); r.scale.setScalar(lerp(a.scale, b.scale, k))
+      r.quaternion.copy(q); r.scale.setScalar(lerp(a.scale, b.scale, k)); keepAbove(r, rest)
       if (o.bend !== undefined) c.bend(o.bend * hump)
       o.each?.(clamp(raw))
       if (raw > 0.9999) this.last.set(c, b)
@@ -343,21 +352,29 @@ export class Kit {
   private arrange(p: Player) { const own = this.coins.filter((c) => c.p === p && c.to); own.forEach((c, i) => { c.to = this.slot(p, i, own.length) }) }
   /** Ein Punkt wird zur Münze und fliegt vom Tisch zum Besitzer */
   async award(p: Player, from: THREE.Vector3, n = 1, step = 0.12): Promise<void> {
-    await this.track(Promise.all(Array.from({ length: n }, (_, i) => this.mint(p, from, i * step))).then(() => {}))
+    // Mehrere auf einmal stehen in Reihen zu fünft nebeneinander. Am selben Fleck drehten sie sich durcheinander hindurch
+    const per = Math.min(n, 5), big = Math.min(this.ui.big, (this.w - 24) / (2.1 * per)), gap = 2.1 * big
+    await this.track(Promise.all(Array.from({ length: n }, (_, i) => this.mint(p, from, i * step, big, V(((i % per) - (per - 1) / 2) * gap, n > 1 ? -(Math.floor(i / per) + 0.5) * gap : 0), ((per - 1) * gap) / 2))).then(() => {}))
   }
-  private async mint(p: Player, from: THREE.Vector3, delay: number) {
+  /** `aside`: Platz in der Reihe, `half`: halbe Breite der Reihe zwischen den äußeren Münzmitten */
+  private async mint(p: Player, from: THREE.Vector3, delay: number, big: number, aside: THREE.Vector3, half: number) {
     const i = this.points[p]++
     if (delay) await this.wait(delay)
-    const c: Coin = { p, at: V(), q: new THREE.Quaternion(), r: 0, to: null }, u = this.ui, { big } = u
+    const c: Coin = { p, at: V(), q: new THREE.Quaternion(), r: 0, to: null }, u = this.ui, edge = Math.max(0, this.w / 2 - big - 12 - half)
     this.fx.stage.rig.camera.updateMatrixWorld()
-    const a = this.hud.worldToLocal(from.clone()), mid = V(), e = new THREE.Euler(); a.z = 30
+    // Die Anzeige hängt viel näher vor der Kamera als der Tisch: Erst auf ihre Ebene geholt, liegt der Ort im Bild dort, wo der Punkt gefallen ist
+    const a = this.hud.worldToLocal(from.clone()), mid = V(), e = new THREE.Euler(), { position, scale } = this.hud; a.multiplyScalar(position.z / (position.z + a.z * scale.z)).setZ(30); a.x = clamp(a.x, -edge, edge); a.add(aside)
     this.coins.push(c)
     this.sfx('coin', { rate: 1 + i * 0.05, pan: sideOf(p) * 0.3 })
     // Aufspringen, groß zeigen, stürzen
     await this.tween(0.74, (t) => {
       const b = this.slot(p, i, i + 1), up = outCubic(clamp(t / 0.4)), down = inCubic(clamp((t - 0.5) / 0.5))
-      mid.copy(a).add(V(-sideOf(p) * 8, 58, 30)); mid.x = clamp(mid.x, big + 12 - this.w / 2, this.w / 2 - big - 12)
+      mid.copy(a).add(V(-sideOf(p) * 8, 58, 30)); mid.x = clamp(mid.x, aside.x - edge, aside.x + edge)
+      // Unter dem Schild bleiben, sonst verdeckt sie den Satz, der gerade dasteht
+      mid.y = Math.min(mid.y, Math.max(a.y, this.h / 2 - u.top - big))
       c.at.lerpVectors(a, mid, up).lerp(b, down)
+      // Vor dem Zählwerk vorbei, nicht hindurch
+      c.at.z += u.digit.h * 1.5 * Math.sin(Math.PI * down)
       c.r = lerp(lerp(0, big, outBack(clamp(t * 3.4))), u.r, down)
       e.set(Math.PI / 2, 0, 0); c.q.setFromEuler(e).premultiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), (1 - outCubic(clamp(t / 0.55))) * Math.PI * 4 + down * Math.PI * 2))
     })

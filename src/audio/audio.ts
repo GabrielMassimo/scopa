@@ -2,23 +2,26 @@
 // Die Klänge werden beim Start im Hintergrund ausgerechnet und danach nur noch abgespielt.
 import { clamp, makeRandom } from '../core/util.ts'
 import type { PlaceId } from '../stage/places.ts'
-import { Band, samplesFor } from './band.ts'
-import { type Bus, type Voice, crowdedOut, makeBus, startVoice, toBuffer } from './bus.ts'
+import { Band, enoughFor } from './band.ts'
+import { type Bus, type Voice, crowdedOut, makeBus, makeDuck, musicGain, partGain, startVoice, toBuffer } from './bus.ts'
 import type { F } from './dsp.ts'
-import { allKeys, idFor, recipeFor, renderKey } from './keys.ts'
+import { allKeys, amid, idFor, recipeFor, renderKey } from './keys.ts'
+import { type Part, SPAN, fromHere, handover, isPart } from './moments.ts'
 
 /*
  * Treffpunkte für die Animation (Sekunden nach dem Start, bei rate 1). Alles andere schlägt sofort bei 0 an.
  * deal: Karte landet bei 0,13 · cardLift: löst sich bei 0,14
  * settebelloMelt: Gipfel bei 2,3, dort settebelloHit starten · settebelloHit: sieben Münzen ab 0,34 alle 0,128, Aufblühen bei 1,236
  * scopaCharge: Gipfel bei 1,5, dort scopaHit starten · cardStorm: laut bis 0,9, dann leiser Untergrund bis 3,1 · scopaHit: zweiter Schlag bei 1,06
- * scaleTip: Schale setzt bei 0,30 auf · drumroll: endet bei 1,49 · winFanfare: Schlussakkord bei 2,56
+ * scaleTip: Schale setzt bei 0,30 auf · drumroll: endet bei 1,49
  * countTick: Ton d'', coin: Ton f'''', Tonleiter über rate = 2^(Halbtöne/12). Mit eigener `rate` klingen beide genau gestimmt,
  * ohne `rate` schwankt die Münze ein wenig.
  * eruption: Stöße bei 0,02, 0,77, 1,3, 1,85 und 2,5
  * Am Hafen (setPlace) klingen viele davon anders (porto.ts), die Treffpunkte sind auf die Hundertstel dieselben.
  */
-export type SoundName = 'cupRattle'|'cardSlide'|'cardFlick'|'cardLand'|'cardLift'|'shuffle'|'deal'|'coin'|'coinShower'|'blade'|'wood'|'royal'|'sum'|'whoosh'|'heartbeat'|'settebelloRisk'|'settebelloMelt'|'settebelloHit'|'scopaCharge'|'cardStorm'|'letterSlam'|'scopaHit'|'eruption'|'cheer'|'countTick'|'countWin'|'scaleTip'|'drumroll'|'stamp'|'winFanfare'|'loseCadence'|'uiTap'|'uiOpen'
+/** Die Musik der großen Momente (Part) hat ihre Treffpunkte in moments.ts. Sie hängt am Musikregler und lässt die übrige Musik von selbst schweigen. Zuerst starten, dann die Geräusche im selben Bild: Die nehmen sich neben ihr zurück */
+export type SoundName = Effect|Part
+export type Effect = 'cupRattle'|'cardSlide'|'cardFlick'|'cardLand'|'cardLift'|'shuffle'|'deal'|'coin'|'coinShower'|'blade'|'wood'|'royal'|'sum'|'whoosh'|'heartbeat'|'settebelloRisk'|'settebelloMelt'|'settebelloHit'|'settebelloBlow'|'scopaCharge'|'cardStorm'|'letterSlam'|'scopaHit'|'scopaBlow'|'eruption'|'countTick'|'countWin'|'scaleTip'|'drumroll'|'stamp'|'loseCadence'|'uiTap'|'uiOpen'
 export type Mood = 'aus'|'menue'|'tisch'|'spannung'|'finale'
 export interface GameAudio {
   /** In einem Tipp aufrufen (iPhone gibt Ton nur dann frei) */
@@ -27,12 +30,17 @@ export interface GameAudio {
   setVolume(v: { fx?: number; music?: number }): void
   /** `rate` ändert Tempo und Tonhöhe, `pan` -1 links bis 1 rechts, `delay` in Sekunden */
   play(name: SoundName, o?: { gain?: number; rate?: number; pan?: number; delay?: number }): void
+  /** Klingt noch winTheme, setzt 'finale' genau auf dessen letztem Schlag ein, darum gleich nach dem Start von winTheme rufen. Jede andere Stimmung blendet die Musik der großen Momente aus */
   music(mood: Mood): void
   /** Ort wechseln: Klänge und Musik gehören zum Ort. Jederzeit erlaubt, was schon klingt, klingt aus, die Musik blendet über.
    *  Die eigenen Klänge eines Ortes werden erst jetzt gerechnet, bis dahin springt die Fassung des anderen ein */
   setPlace(place: PlaceId): void
   /** Musik um `amount` (0 bis 1) zurücknehmen, nach `seconds` kommt sie weich wieder */
   duck(amount: number, seconds: number): void
+  /** Nach einem großen Moment: Die Tischmusik ist sofort still und setzt in `seconds` Sekunden mit dem Anfang einer Melodie ein, nie mitten in einer Pause und in voller Stärke, auch wenn sie bis dahin zurückgenommen war */
+  reprise(seconds: number): void
+  /** Nimmt diese Klänge weich heraus, falls sie noch laufen. Ohne Namen: alle */
+  stop(...names: SoundName[]): void
   suspend(): void
   resume(): void
 }
@@ -46,7 +54,7 @@ const TICK = 180
 /** Zahl oder Ersatzwert: Ein NaN aus einer Animation darf nie einen Fehler auslösen */
 const num = (v: number | undefined, or: number) => (v !== undefined && Number.isFinite(v) ? v : or)
 const sleep = (ms: number) => new Promise<void>((ok) => { setTimeout(ok, ms) })
-const silent: GameAudio = { unlock: async () => {}, setVolume() {}, play() {}, music() {}, setPlace() {}, duck() {}, suspend() {}, resume() {} }
+const silent: GameAudio = { unlock: async () => {}, setVolume() {}, play() {}, music() {}, setPlace() {}, duck() {}, reprise() {}, stop() {}, suspend() {}, resume() {} }
 
 /** Lässt Klänge rechnen, bevorzugt im Worker. Er lebt nur, solange etwas zu tun ist */
 function makeBank(done: (key: string, ch: F[]) => void) {
@@ -89,17 +97,18 @@ export function createAudio(): GameAudio {
   order()
   const volume = { fx: 1, music: 1 }
   let ctx: AudioContext | null = null, bus: Bus | null = null, band: Band | null = null
-  let mood: Mood = 'aus', paused = false, asked = 0, timer = 0
+  let mood: Mood = 'aus', paused = false, woken = 0, timer = 0, entry = 0, moment = 0
   let voices: (Voice & { name: SoundName; keep: boolean; from: number; to: number })[] = []
   const lastAt = new Map<SoundName, number>(), lastPick = new Map<SoundName, number>()
-  let duckEnd = 0, duckDepth = 0, clock = -1, stuck = 0, broken = false
+  let duck: ReturnType<typeof makeDuck> | null = null, clock = -1, stuck = 0, broken = false
 
   // Quadratisch, weil das Ohr so gleichmäßige Schritte hört
   const applyVolume = () => {
     if (!ctx || !bus) return
     const t = ctx.currentTime
     for (const g of [bus.fx.gain, bus.fxRoom.gain]) g.setTargetAtTime(volume.fx ** 2, t, 0.03)
-    bus.musicVolume.gain.setTargetAtTime(volume.music ** 2, t, 0.05)
+    bus.musicVolume.gain.setTargetAtTime(musicGain(volume.music), t, 0.05)
+    for (const g of [bus.parts.gain, bus.partsRoom.gain]) g.setTargetAtTime(partGain(volume.music), t, 0.05)
   }
   function build() {
     ctx = null
@@ -107,9 +116,10 @@ export function createAudio(): GameAudio {
     bus = makeBus(c)
     ctx = c
     band = new Band(c, bus.music, (key) => store.get(key), r)
-    voices = []; duckEnd = 0; duckDepth = 0; clock = -1; stuck = 0; broken = false
+    voices = []; duck = makeDuck(bus); clock = -1; stuck = 0; broken = false; entry = moment = 0
     bus.fx.gain.value = bus.fxRoom.gain.value = volume.fx ** 2
-    bus.musicVolume.gain.value = volume.music ** 2
+    bus.musicVolume.gain.value = musicGain(volume.music)
+    bus.parts.gain.value = bus.partsRoom.gain.value = partGain(volume.music)
   }
   /** Weckt die Audio-Uhr, auch nach Anruf oder Siri (Zustand 'interrupted') */
   async function wake() {
@@ -117,7 +127,7 @@ export function createAudio(): GameAudio {
     if (broken) { void ctx.close().catch(() => {}); build() }
     const c = ctx
     if (c.state === 'running') return
-    asked = performance.now()
+    woken = performance.now()
     await Promise.race([c.resume().catch(() => {}), sleep(700)])
   }
   /** Einmalig: Uhr der Musik und Wecker */
@@ -133,10 +143,10 @@ export function createAudio(): GameAudio {
     if (!ctx || !band || paused || ctx.state !== 'running') return
     const now = ctx.currentTime
     // Bei stummer Musik gar nicht erst spielen, das spart Strom
-    const want: Mood = volume.music > 0 ? mood : 'aus', ready = (p: PlaceId) => samplesFor(p).every((k) => store.has(k))
+    const want: Mood = volume.music > 0 ? mood : 'aus', ready = (p: PlaceId) => enoughFor(p).every((k) => store.has(k))
     // Die Musik eines Ortes beginnt erst, wenn alle ihre Klangproben da sind. Spielt schon die des anderen, macht sie so lange weiter
     if (band.mood !== want || band.place !== place) {
-      if (want === 'aus' || ready(place)) band.to(want, now, place)
+      if (want === 'aus' || ready(place)) band.to(want, now, place, entry)
       else if (band.mood !== 'aus' && band.place !== place) band.to(want, now, band.place)
     }
     band.advance(now, now + AHEAD)
@@ -149,21 +159,11 @@ export function createAudio(): GameAudio {
     if (stuck === 6) { const c = ctx; void c.suspend().then(() => { if (!paused) return c.resume() }).catch(() => {}) }
     if (stuck > 14) broken = true
   }
-  function duckAt(amount: number, seconds: number, at: number) {
-    if (!bus) return
-    let depth = clamp(num(amount, 0)), end = at + clamp(num(seconds, 1), 0.05, 30)
-    if (at < duckEnd) { depth = Math.max(depth, duckDepth); end = Math.max(end, duckEnd) }
-    duckDepth = depth; duckEnd = end
-    const g = bus.duck.gain
-    g.cancelScheduledValues(at)
-    g.setTargetAtTime(1 - depth, at, 0.05)
-    g.setTargetAtTime(1, end, 0.5)
-  }
   /** Nimmt eine Stimme ab `at` weich heraus */
-  function drop(v: (typeof voices)[number], at: number) {
+  function drop(v: (typeof voices)[number], at: number, slow = 0.012) {
     v.to = at
-    v.amp.gain.setTargetAtTime(0, at, 0.012)
-    v.source.stop(at + 0.09)
+    v.amp.gain.setTargetAtTime(0, at, slow)
+    v.source.stop(at + slow * 7.5)
   }
 
   const audio: GameAudio = {
@@ -191,21 +191,29 @@ export function createAudio(): GameAudio {
       volume.music = clamp(num(v.music, volume.music))
       applyVolume()
     },
-    play(name, o = {}) {
-      const other: PlaceId = place === 'caffe' ? 'porto' : 'caffe', here = store.has(`${idFor(name, place)}#0`) || !store.has(`${idFor(name, other)}#0`)
+    play(asked, o = {}) {
+      if (!ctx || !bus || paused) return
+      const part = isPart(asked), due = ctx.currentTime + clamp(num(o.delay, 0), 0, 60)
+      // Im Menü beginnt kein großer Moment mehr: Da wird nur noch ein verlassener Zug zu Ende gespult
+      if (part ? volume.music === 0 || mood === 'menue' : volume.fx === 0) return
+      const other: PlaceId = place === 'caffe' ? 'porto' : 'caffe', made = (n: SoundName, p: PlaceId) => store.has(`${idFor(n, p)}#0`), side = amid(asked, voices, due)
+      const name = made(side.as, place) || made(side.as, other) ? side.as : asked, here = made(name, place) || !made(name, other)
       const k = recipeFor(name, here ? place : other), id = idFor(name, here ? place : other)
-      const loud = num(o.gain, 1), speed = clamp(num(o.rate, 1), 0.2, 8)
-      if (!ctx || !bus || !k || paused || volume.fx === 0 || loud <= 0) return
+      const loud = num(o.gain, 1) * side.loud, speed = clamp(num(o.rate, 1), 0.2, 8)
+      if (!k || loud <= 0) return
       // Direkt nach dem Freigeben läuft die Uhr noch nicht, der erste Tipp soll trotzdem klingen
-      if (ctx.state !== 'running' && performance.now() - asked > 500) return
+      if (ctx.state !== 'running' && performance.now() - woken > 500) return
       const n = k.variants ?? 1
       let v = Math.floor(r() * n)
       if (n > 1 && v === lastPick.get(name)) v = (v + 1) % n
       const buffer = store.get(`${id}#${v}`) ?? store.get(`${id}#0`)
-      if (!here || !buffer) bank.hurry(`${idFor(name, place)}#0`)
+      // Mit jedem Teil eines großen Moments rücken die nächsten nach vorn. Fehlt er selbst, kommt er zuletzt: Bis er gerechnet wäre, ist sein Bild vorbei.
+      // Geräusche drängeln so lange nicht dazwischen, sie kämen auch zu spät
+      if (part) { moment = due + SPAN[asked]; for (const n of [asked, ...fromHere(asked).slice(1).reverse()]) bank.hurry(`${idFor(n, place)}#0`) }
+      else if ((!here || !buffer) && due >= moment) bank.hurry(`${idFor(name, place)}#0`)
       if (!buffer) return
       lastPick.set(name, v)
-      let at = ctx.currentTime + clamp(num(o.delay, 0), 0, 60), gain = loud * jit(k.jitter?.gain ?? 0)
+      let at = due, gain = loud * jit(k.jitter?.gain ?? 0)
       // Fallen gleiche Klänge zusammen, minimal versetzen und leiser, sonst addieren sie sich zu einem Knall
       if (Math.abs(at - (lastAt.get(name) ?? -1)) < 0.02) { gain *= 0.6; at += 0.004 + r() * 0.01 }
       lastAt.set(name, at)
@@ -214,14 +222,26 @@ export function createAudio(): GameAudio {
       for (const q of voices) if (k.cuts?.includes(q.name) && q.from < at && q.to > at) drop(q, at)
       // Wer bei gestimmten Klängen ein Tempo nennt, meint einen Ton
       const rate = speed * jit(k.tuned && o.rate !== undefined ? 0 : (k.jitter?.rate ?? 0))
-      const voice = { ...startVoice(ctx, bus, buffer, at, { gain, rate, pan: num(o.pan, 0), room: k.room ?? 0 }), name, keep: k.keep ?? false, from: at, to: at + buffer.duration / rate }
+      const voice = { ...startVoice(ctx, bus, buffer, at, { gain, rate, pan: num(o.pan, 0), room: k.room ?? 0, part }), name, keep: k.keep ?? false, from: at, to: at + buffer.duration / rate }
       voices.push(voice)
       voice.source.onended = () => { const i = voices.indexOf(voice); if (i >= 0) voices.splice(i, 1); voice.free() }
-      if (k.duck) duckAt(k.duck[0] * Math.min(1, loud), k.duck[1] / speed, at)
+      if (part) duck?.duck(1, SPAN[asked] + 0.3, at, true)
+      else if (k.duck) duck?.duck(k.duck[0] * Math.min(1, loud), k.duck[1] / speed, at)
     },
-    music(m) { mood = m; tick() },
+    music(m) {
+      if (m === mood) return
+      const now = ctx?.currentTime ?? 0, end = m === 'finale' ? handover(voices, now) : 0
+      mood = m; entry = end
+      if (m !== 'aus') {
+        if (end) duck?.lift(end - 0.1); else duck?.release(now)
+        for (const q of voices) if (isPart(q.name) && q.to > now) if (end && q.name === 'winTheme') drop(q, end + 0.05, 0.35); else drop(q, now, 0.25)
+      }
+      tick()
+    },
     setPlace(p) { if (p === place) return; place = p; order(); tick() },
-    duck(amount, seconds) { if (ctx) duckAt(amount, seconds, ctx.currentTime) },
+    duck(amount, seconds) { if (ctx) duck?.duck(amount, seconds, ctx.currentTime) },
+    reprise(seconds) { if (!ctx || !band) return; const now = ctx.currentTime, at = now + num(seconds, 0); if (band.reprise(now, at)) duck?.lift(now, at) },
+    stop(...names) { if (ctx) for (const q of voices) if ((!names.length || names.includes(q.name)) && q.to > ctx.currentTime) drop(q, ctx.currentTime, 0.12) },
     suspend() {
       if (paused) return
       paused = true

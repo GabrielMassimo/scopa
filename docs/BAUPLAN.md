@@ -18,8 +18,9 @@ Gemaltes Café bei Nacht (`src/assets/salon`): Holztäfelung, Wandlampe links, r
 Gegner, davor in echtem 3D der helle, sandfarbene Marmortisch mit den Karten. Links beim Gegner ein Espresso.
 Farben (aus den Bildern gemessen): Tusche #2A130B, Nachtbraun #160A05, Holz #4A2412, Samt #7A1B22, Schilderrot #C5200E, Creme #F6E2B8,
 Papier #FBF1DA, Marmor #EBC79A, Ocker #D9971F, Petrol #2F5D54, Nachtblau #24385F, Lava #FF5A1E.
-Große Momente leben von **Dunkelheit**: `world.mood(0.15..0.4)` löscht das Licht, dann leuchten Lava, Goldadern (`world.veins`) und
-Gesicht. Effekte sind gezeichnet und körperlich: Karten in 3D, Druckwelle, Risse, Glut, harte Lichtkegel, Zackensterne und
+Große Momente leben von **Dunkelheit**: `world.mood(0.15..0.4)` löscht das Licht, dann leuchten Lava, Lichtflecken der Münzen und
+Gesicht. Die Adern im Marmor sind nur Zeichnung und leuchten nie, `world.veins` gibt es allein für die Fugen am Hafen. Beim Schlag der Scopa bricht der
+Marmor auf: wenige breite Lavarisse, dunkle Querrisse, leicht gekippte Schollen (`smash` in `src/fx/scopa/cracks.ts`). Effekte sind gezeichnet und körperlich: Karten in 3D, Druckwelle, Risse, Glut, harte Lichtkegel, Zackensterne und
 Geschwindigkeitslinien wie im Comic, nie ein unscharfer Goldschleier. Bloom sparsam.
 Mafia nur als Stimmung, keine Waffen, keine Gewalt, keine Filmzitate. Kein Besen.
 Schriften: siehe `src/ui/styles.css` (alle OFL, lokal eingebunden). Schriftzug SCOPA: `src/assets/salon/scopa.svg`, als 3D-Umrisse
@@ -28,7 +29,7 @@ Schriften: siehe `src/ui/styles.css` (alle OFL, lokal eingebunden). Schriftzug S
 ## Orte
 Zwei Schauplätze zur Wahl, die Regeln und die **Zeitpunkte aller Effekte sind überall dieselben**, nur Bild, Licht, Klang und Machart wechseln.
 - **Café** (`caffe`): wie oben, bleibt genau so.
-- **Hafen von Palermo** (`porto`): blaue Stunde an der Cala, Boote, Monte Pellegrino, Leuchtturm, Tisch aus alten Bootsplanken, Zitronen-Granita.
+- **Hafen von Palermo** (`porto`): blaue Stunde an der Cala, Boote, Monte Pellegrino, Leuchtturm, Tisch aus alten Bootsplanken, derselbe Espresso wie im Café.
   Wo im Café Lava glüht und der Ätna ausbricht, läuft hier Meerlicht durch die Fugen und über dem Wasser geht das Feuerwerk des Festino di Santa Rosalia hoch.
   Farben: Tusche #0E1A2B, Nacht #14203C, Petrol #1F5C66, Türkis #35B7AE, Schaum #EAF6EC, Koralle #E2553D, Zitrone #F2C230, Creme #FCE0B5.
 Aufbau: `src/stage/places.ts` (Liste), `scenery.ts` (was ein Ort können muss), `caffe.ts` und `porto.ts` (die Orte), `world.show(ort)` tauscht,

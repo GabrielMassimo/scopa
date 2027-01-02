@@ -1,6 +1,6 @@
-// Die Instrumente des Hafens: Wasser, Schiffsplanken, Glas und Majolika, Schiffsglocke, Nebelhorn, Gitarre, Feuerwerk.
+// Die Instrumente des Hafens: Wasser, Schiffsplanken, Schiffsglocke, Nebelhorn, Gitarre, Möwen, Kirchenglocke, Kutter, Feuerwerk.
 import { clamp } from '../core/util.ts'
-import { type Curve, type F, type Mode, type Rand, SR, type Tape, between, drive, drop, filter, glide, hz, line, modes, noise, pluck, saw, shape, silence, sine, strike, unit } from './dsp.ts'
+import { type Curve, type F, type Rand, SR, type Tape, between, copy, drive, drop, filter, glide, hz, line, modes, noise, pluck, saw, shape, silence, sine, strike, unit } from './dsp.ts'
 import { snap, woodHit } from './instruments.ts'
 
 /** Mischt `x` ab `at` in `into` */
@@ -52,18 +52,6 @@ export function crack(r: Rand, sec = 0.09): F {
   for (let i = 0; i < 13; i++) { const u = (i / 13) ** 1.3; mix(x, i % 3 ? snap(r, between(r, 0.5, 1)) : woodHit(r, between(r, 520, 1500), 0.4, 1.2), between(r, 0.3, 0.75) * (1 - 0.6 * u), u * sec) }
   return unit(mix(x, woodHit(r, between(r, 300, 380), 0.9, 1.3), 1.1))
 }
-/** Granitaglas, Löffel und Majolikateller: Das Glas hüpft auf dem Teller, der Löffel schlägt innen an */
-export function glass(r: Rand, hops = 4): F {
-  const x = silence(0.75), k = between(r, 0.97, 1.03)
-  const cup: Mode[] = [[2240 * k, 0.9, 0.3], [2251 * k, 0.4, 0.27], [3870 * k, 0.62, 0.2], [6120 * k, 0.42, 0.13], [8740 * k, 0.24, 0.08]], plate: Mode[] = [[905 * k, 0.8, 0.075], [1490 * k, 1, 0.065], [2460 * k, 0.7, 0.05], [3920 * k, 0.45, 0.035]], spoon: Mode[] = [[3310 * k, 0.5, 0.2], [5480 * k, 0.5, 0.14], [9100 * k, 0.26, 0.08]]
-  let at = 0
-  for (let i = 0, v = 1; i < hops; i++) {
-    modes(x, plate, at, 0.34 * v); modes(x, cup, at + 0.0015, (i % 2 ? 0.2 : 0.36) * v)
-    if (i % 2) modes(x, spoon, at + between(r, 0.01, 0.02), 0.32 * v)
-    at += between(r, 0.075, 0.115) * 0.78 ** i; v *= between(r, 0.5, 0.68)
-  }
-  return unit(shape(x, (t) => Math.min(1, t / 0.0008)))
-}
 
 // ---------- Schiff ----------
 /** Schiffsglocke: hell, mit festem Anschlag und langem Atem */
@@ -102,6 +90,62 @@ export function guitar(midi: number, sec: number, r: Rand): F {
   const n = Math.floor(x.length * 0.45)
   for (let i = 0; i < n; i++) x[x.length - 1 - i]! *= 0.5 - 0.5 * Math.cos((Math.PI * i) / n)
   return unit(x)
+}
+/** Dieselbe Gitarre, mit dem Handballen abgestoppt: ein kurzer, runder Stoß, der den Ton nur antippt */
+export function stopped(midi: number, r: Rand): F {
+  const f = hz(midi), x = pluck(f, 0.5, r, { t60: clamp(0.4 * (110 / f) ** 0.3, 0.26, 0.5), high: 0.055, pick: 0.0015, pos: 0.3, grit: 0.16 })
+  mix(x, shape(filter(noise(0.05, r), 'bp', 330, 0.9), strike(0.0015, 0.03)), 0.3)
+  filter(x, 'hp', Math.min(70, f * 0.7)); filter(x, 'bell', 190, 1.6, 4); filter(x, 'lp', 2600, 0.6)
+  return unit(shape(x, line([0, 1], [0.34, 1], [0.5, 0])))
+}
+
+// ---------- Leben am Kai ----------
+/** Weit weg über dem Wasser: dunkler, und die Häuser am Ufer werfen den Klang ein paarmal zurück, jedes Mal dumpfer. `wet`: wie laut */
+export function across(x: F, sec: number, tone: number, wet: number, r: Rand): F {
+  const y = silence(sec), dull = copy(x)
+  // Unhörbarer Gleichanteil: In den Pausen würden die Filter sonst mit winzigen Zahlen rechnen, und das dauert zehnmal so lang
+  for (let i = 0; i < dull.length; i++) dull[i]! += 1e-9
+  mix(y, filter(dull, 'lp', tone, 0.6))
+  for (const [at, g] of [[0.064, 1], [0.151, 0.78], [0.29, 0.5], [0.52, 0.27]] as const) mix(y, filter(dull, 'lp', tone * 0.75, 0.5), g * wet, at * between(r, 0.92, 1.08))
+  return unit(y)
+}
+/** Möwe: Jeder Schrei kippt rau nach oben und fällt klagend ab. `cries` nennt Beginn, Länge, höchsten Ton und Stärke */
+export function gull(sec: number, r: Rand, cries: readonly (readonly [at: number, len: number, midi: number, v: number])[]): F {
+  const x = silence(sec), k = between(r, 0.97, 1.03)
+  for (const [at, n, midi, v] of cries) {
+    const top = hz(midi), y = saw(n, glide([0, top * 0.68], [n * 0.17, top], [n * 0.45, top * 0.95], [n, top * 0.667]), r(), 0.36), air = noise(n, r), rasp = between(r, 340, 420)
+    for (let i = 0; i < y.length; i++) { const t = i / SR; y[i] = (y[i]! + air[i]! * 0.14) * (1 - 0.24 * (1 + Math.sin(rasp * t)) * Math.exp(-t / (n * 0.3))) }
+    filter(y, 'hp', 940); filter(y, 'bell', 1850 * k, 1.8, 9); filter(y, 'bell', 3100 * k, 2.2, 8)
+    mix(x, unit(shape(filter(y, 'lp', 4600, 0.6), line([0, 0], [n * 0.14, 1], [n * 0.55, 0.72], [n, 0]))), v, at)
+  }
+  return unit(x)
+}
+/** Kirchenglocke: Unter dem Schlagton summt die Oktave, darüber liegt die kleine Terz, die jede große Glocke so dunkel macht. Jeder Teilton schwebt leicht, nie so stark, dass er zwischendurch verschwindet */
+export function churchBell(midi: number, t60: number, sec: number, r: Rand): F {
+  const f = hz(midi), x = silence(sec), hit = Math.round(0.014 * SR), away = Math.round(x.length * 0.3)
+  for (const [q, a, d] of [[0.5, 0.16, 1], [1, 0.42, 0.62], [1.189, 0.5, 0.56], [1.498, 0.24, 0.36], [2, 1, 0.6], [2.378, 0.34, 0.32], [3, 0.5, 0.26]] as const) modes(x, [[f * q, a * 0.78, t60 * d], [f * q * (1 + between(r, 0.001, 0.0026)), a * 0.22, t60 * d * 0.9]])
+  modes(x, [[f * 4.1, 0.34, t60 * 0.14], [f * 5.35, 0.2, t60 * 0.07]])
+  for (let i = 0; i < hit; i++) x[i]! *= (i / hit) ** 1.5
+  for (let i = 0; i < away; i++) x[x.length - 1 - i]! *= i / away
+  return unit(x)
+}
+/** Ein Schlag des alten Einzylinders im Kutter: dumpfer Stoß im Rumpf, der Auspuff blubbert übers Wasser */
+export function putt(r: Rand, hard = 1): F {
+  const x = drive(sine(0.17, drop(178, 102, 0.02), strike(0.004, 0.1)), 2), k = between(r, 0.96, 1.04)
+  modes(x, [[262 * k, 0.9, 0.1], [431 * k, 1.1 * hard, 0.085], [688 * k, 0.5 * hard, 0.06]])
+  return unit(filter(mix(unit(x), unit(shape(filter(noise(0.13, r), 'bp', glide([0, 720 * k], [0.1, 380]), 1.3), strike(0.006, 0.08))), 0.85 * hard), 'lp', 1300, 0.6))
+}
+/** Eine kleine Welle klatscht in die Ecke der Kaimauer, drückt die Luft aus den Fugen und läuft gurgelnd zurück */
+export function clop(r: Rand): F {
+  const sec = 1.25, low = between(r, 118, 168), x = filter(spray(sec, r, glide([0, 560], [0.08, 1250], [0.4, 640], [sec, 340]), line([0, 0], [0.045, 1], [0.2, 0.3], [0.7, 0.13], [sec, 0])), 'lp', 1900)
+  mix(x, shape(filter(bubbles(sec, r, line([0, 18], [0.16, 64], [0.6, 36], [sec, 4]), 260, 1150), 'lp', 1700), line([0, 0.6], [0.2, 1], [0.8, 0.7], [sec, 0])), 1.05)
+  return unit(mix(x, sine(0.2, glide([0, low], [0.2, low * 1.7]), line([0, 0], [0.03, 1], [0.2, 0])), 0.42, 0.01))
+}
+/** Der Kahn stößt an den Kai: hohler Schlag im Rumpf, das Holz antwortet */
+export function hull(r: Rand): F {
+  const x = drive(sine(0.7, drop(122, 58, 0.03), strike(0.003, 0.5)), 2.1), k = between(r, 0.98, 1.02)
+  modes(x, [[147 * k, 0.55, 0.3], [233 * k, 0.5, 0.2], [361 * k, 0.5, 0.14], [540 * k, 0.3, 0.09]])
+  return unit(mix(x, unit(shape(filter(noise(0.06, r), 'lp', 1100), strike(0.001, 0.035))), 0.34))
 }
 
 // ---------- Feuerwerk ----------

@@ -35,7 +35,7 @@ class Column {
   private free: { pos: THREE.Vector3; q: THREE.Quaternion; r: number }[] = []
   private readonly jit: [number, number, number][]
   constructor(k: Kit, p: Player, stand: Stand, unit: number, r: number, max: number) {
-    this.coins = new Coins(p, max + 2, 0.022); this.stand = stand; this.unit = unit; this.r = r
+    this.coins = new Coins(p, max + 2, 0.022); this.coins.shift.copy(stand.shift); this.stand = stand; this.unit = unit; this.r = r
     this.jit = Array.from({ length: max + 1 }, () => [rnd(-0.035, 0.035), rnd(-0.02, 0.02), rnd(0, 6)])
     k.set.add(this.coins.group)
   }
@@ -58,14 +58,14 @@ export async function result(k: Kit): Promise<void> {
   // Diese Münze entscheidet: am Ziel und über dem Endstand des Gegners. Überschreitet er das Ziel zuerst, steigt das Band mit
   const rival = win === null ? 0 : after[win === 0 ? 1 : 0], goal = Math.max(target, rival + 1), first = over ? before[0] + 1 : target
   const most = Math.max(target, first, after[0], after[1]), px = wide ? k.h * 0.115 : Math.min(k.w * 0.205, k.h * 0.094), foot = ui.foot - px * 0.41, dx = wide ? Math.min(150, k.w * 0.14, k.h * 0.2) : k.w * 0.255
-  const stands = BOTH.map((p) => k.stand(dx * sideOf(p), foot, 26, px)), r = 0.74, unit = Math.min(0.3, (foot - ui.top - 34) / (most * 0.9 * px))
+  const r = 0.74, stands = BOTH.map((p) => k.stand(dx * sideOf(p), foot, 26, px, r + 0.06)), unit = Math.min(0.3, (foot - ui.top - 34) / (most * 0.9 * px))
   void k.announce('Punti', over ? '*Verlängerung:* Wer jetzt vorn liegt, gewinnt' : `Spielstand, Ziel sind *${target}* Punkte`, PETROL); k.numbers(before)
   void k.clearStage([], { dur: 0.32 })
   const cols = BOTH.map((p) => new Column(k, p, stands[p]!, unit, r, Math.max(after[p], before[p]))) as [Column, Column]
   // Das Band spannt sich auf Höhe der entscheidenden Münze, an ihm hängt die Zahl
   const face = k.sign.group.quaternion, z = stands[0]!.size, tape = new Ribbon((wide ? (k.w / 2 - ui.digit.x - 74) * 1.74 : k.w * 1.1) / k.board.px(stands[0]!.base), 0.15), level = (n: number) => stands[0]!.at(0, n * unit, -0.1).setX(0)
   let tag = word(String(first), 'creme'), bar = first; const size = 0.44 * z
-  const place = (n: number, s: number) => { const at = level(n); tape.mesh.position.copy(at); tag.position.copy(at).addScaledVector(k.board.up, -0.42 * z).addScaledVector(k.board.out, 0.3); tag.scale.setScalar(Math.max(0.001, s)) }
+  const place = (n: number, s: number) => { const at = level(n); tape.mesh.position.copy(at); tag.position.copy(at).addScaledVector(k.board.up, -0.42 * z).addScaledVector(k.board.out, 0.3); tag.scale.setScalar(Math.max(0.001, s)); tag.visible = s > 0.02 * size }
   tape.mesh.quaternion.copy(face); tag.quaternion.copy(face); k.set.add(tape.mesh, tag); place(first, 0)
   const raise = (n: number) => {
     if (n <= bar) return
@@ -98,8 +98,8 @@ export async function result(k: Kit): Promise<void> {
     const turn = new THREE.Quaternion(), axis = V(1, 0, 0)
     await k.tween(dur, (u) => {
       const q = big ? inCubic(u) : inQuad(u), peak = Math.sin(Math.PI * clamp(u * 1.02)) * (big ? 1.1 : 0.7)
-      // Vor den Säulen her, damit sie nichts durchstößt
-      f.pos.lerpVectors(from, to, lerp(outCubic(u), q, u)).addScaledVector(k.board.up, peak * (1 - u) * 1.7).addScaledVector(k.board.out, Math.sin(Math.PI * u) * 1.2); f.r = lerp(0.2, r, clamp(u * 1.5)); f.q.copy(lie).multiply(turn.setFromAxisAngle(axis, (1 - Math.min(1, u * 1.2)) * (big ? 12 : 7)))
+      // Vor den Säulen her, damit sie nichts durchstößt, und zur Mitte hin, damit sie im Bild bleibt
+      f.pos.lerpVectors(from, to, lerp(outCubic(u), q, u)).addScaledVector(k.board.up, peak * (1 - u) * 1.7).addScaledVector(k.board.out, Math.sin(Math.PI * u) * 1.2); f.pos.x -= sideOf(p) * 0.35 * Math.sin(Math.PI * u); f.r = lerp(0.2, r, clamp(u * 1.5)); f.q.copy(lie).multiply(turn.setFromAxisAngle(axis, (1 - Math.min(1, u * 1.2)) * (big ? 12 : 7)))
     })
     land(); k.counters[p].set(n, 0.24)
     k.sfx('coin', { rate: 0.85 + n * 0.03, pan: sideOf(p) * 0.4, gain: 1.2 }); k.sfx('countTick', { rate: tone(n % 12), gain: 0.8 })
@@ -116,7 +116,7 @@ export async function result(k: Kit): Promise<void> {
   void k.dropHud(0.36); void k.names(0, 0.3); k.sfx('cardSlide')
   if (win === null) k.fx.world.mood(1, 0.5)
   void k.near(1, 0.45)
-  await k.track(k.tween(0.42, (u) => { for (const c of cols) c.size = 1 - inCubic(u); if (win === null) { tape.u('uShow', 1 - inCubic(u)); tag.scale.setScalar(size * (1 - u)) } }))
+  await k.track(k.tween(0.42, (u) => { for (const c of cols) c.size = 1 - inCubic(u); if (win === null) { tape.u('uShow', 1 - inCubic(u)); tag.scale.setScalar(Math.max(0.001, size * (1 - u))); tag.visible = u < 0.95 } }))
   await k.fx.stage.rig.home(0.12)
   off(); tape.dispose(); tag.removeFromParent()
   for (const c of cols) c.coins.dispose()

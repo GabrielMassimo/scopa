@@ -1,5 +1,6 @@
 import './ui/styles.css'
 import { Game } from './app/game.ts'
+import { rim } from './app/rim.ts'
 import { autoQuality, loadSettings } from './app/settings.ts'
 import { setup, warmUp } from './app/setup.ts'
 import { GUEST } from './app/talk.ts'
@@ -15,9 +16,11 @@ const host = document.getElementById('app')!, settings = loadSettings(), ui = cr
 ui.loading(0)
 const fx = await setup(host, settings.quality === 'auto' ? autoQuality() : settings.quality, settings.place, ui.loading)
 await warmUp(fx, GUEST[settings.level])
-ui.loading(1)
+ui.loading(1); rim.start()
 addEventListener('ui-ton', (e) => fx.audio.play((e as CustomEvent<'uiTap' | 'uiOpen'>).detail))
 addEventListener('resize', () => fx.stage.resize())
+// Wächst die Seite auf dem iPhone nach, meldet sich nicht immer das Fenster
+new ResizeObserver(() => { if (host.clientWidth !== fx.stage.width || host.clientHeight !== fx.stage.height) fx.stage.resize() }).observe(host)
 document.addEventListener('visibilitychange', () => { if (document.hidden) { fx.audio.suspend(); fx.stage.stop() } else { fx.audio.resume(); fx.stage.start() } })
 // Handys werfen die 3D-Grafik im Hintergrund manchmal weg. Meist kommt sie von selbst zurück, sonst hilft nur Neuladen
 const canvas = fx.stage.renderer.domElement

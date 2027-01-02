@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 import word from '../../assets/salon/scopa-buchstaben.json'
 import digits from './zahlen.json'
+import { inQuad } from '../../core/ease.ts'
+import { clamp } from '../../core/util.ts'
 import { KEEP } from '../../stage/salon/pictures.ts'
 import { GRAIN, type V2 } from './paint.ts'
-import { V, type View } from './staging.ts'
+import { turned, V, type View } from './staging.ts'
 
 interface Outline { contours: V2[][]; holes: V2[][] }
 const LETTERS = (word as unknown as { letters: Record<string, Outline & { cx: number; cy: number }> }).letters, WIDTH = word.breite, HEIGHT = word.hoehe
@@ -53,8 +55,9 @@ export interface Letter {
   /** Platz im Schriftzug, Welt */
   home: THREE.Vector3
   scale: THREE.Vector3
-  /** Halbe Breite und Höhe in der Welt */
+  /** Halbe Breite und Höhe in der Welt, Dicke */
   half: V2
+  deep: number
   u: { uHome: { value: THREE.Vector2 }; uBack: { value: THREE.Vector4 }; uWipe: { value: number } }
 }
 const VERT = `attribute float aT; uniform vec2 uHome; uniform vec4 uBack; varying vec3 vC; varying vec2 vP;
@@ -69,7 +72,20 @@ function make(shapes: Outline[], face: THREE.Color, paint: SignPaint): Letter {
   const root = new THREE.Group(), body = new THREE.Mesh(prism(shapes, sign(face, paint), 0, paint.step ? [0, paint.step.to, 1] : [0, 1]), new THREE.ShaderMaterial(opts)), rim = new THREE.Mesh(prism(shapes, () => paint.ink, LINE), new THREE.ShaderMaterial({ ...opts, side: THREE.BackSide }))
   for (const m of [body, rim]) { m.frustumCulled = false; root.add(m) }
   root.visible = false
-  return { root, home: V(), scale: V(1, 1, 1), half: [1, 1], u }
+  return { root, home: V(), scale: V(1, 1, 1), half: [1, 1], deep: 0, u }
+}
+/** Abgang eines Buchstabens, `t` Sekunden nachdem er dran ist, spätestens nach 0,34 s ist er fort. `side`: -1 oder 1, `pit`: Mitte seines Risses. Der Stempelklang liegt bei 0,16 */
+export type Exit = (l: Letter, t: number, side: number, view: View, pit: THREE.Vector3) => void
+/** Im Wasser: Er geht senkrecht unter, die vordere Welle deckt ihn zu */
+export const drown: Exit = (l, t, side, view) => {
+  const d = clamp(t / 0.34), r = l.root; r.position.copy(l.home); r.position.y += t < 0 ? 0 : 0.35 * Math.sin(Math.PI * clamp(t / 0.12)) - 3.4 * d * d; r.quaternion.copy(view.sheet); turned(r.quaternion, 0, 0.35 * d * d, 0.12 * d * side); r.visible = d < 1
+}
+const FLAT = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2), foot = V(), high = V()
+/** Auf Stein: Er kippt nach hinten um, klatscht flach auf die Platte und schrumpft im Staub in seinen Riss hinein */
+export const topple: Exit = (l, t, side, view, pit) => {
+  const r = l.root, fall = inQuad(clamp(t / 0.16)), s = 1 - inQuad(clamp((t - 0.16) / 0.16)); r.visible = s > 0
+  r.quaternion.copy(view.sheet).slerp(FLAT, fall); high.set(0, 1, 0).applyQuaternion(r.quaternion); turned(r.quaternion, 0, 0, 0.5 * (1 - s) * side); r.scale.copy(l.scale).multiplyScalar(s)
+  foot.copy(l.home).addScaledVector(view.up, -l.half[1]).lerp(pit, fall); foot.y += 0.2 * Math.sin(Math.PI * clamp(t / 0.16)) + fall * (DEPTH * r.scale.x + 0.02); r.position.copy(foot).addScaledVector(high, l.half[1] * s)
 }
 const moved = (l: V2[], x: number, y: number, k = 1): V2[] => l.map((p) => [p[0] * k + x, p[1] * k + y])
 
@@ -97,7 +113,7 @@ export class Title {
   arrange(view: View, v: number, width: number, tall: number) {
     const base = view.over(0.5, v, 0.45), k = (view.tall(base) * view.aspect * width) / WIDTH, mid = base.addScaledVector(view.up, (HEIGHT / 2) * k * tall)
     const ex = V(), set = (l: Letter, x: number, y: number, kx: number, ky: number, w: number, h: number) => {
-      l.home.copy(mid).addScaledVector(view.right, x * k).addScaledVector(view.up, y * k * tall); l.scale.set(kx, ky, kx); l.half = [w * kx, h * ky]
+      l.home.copy(mid).addScaledVector(view.right, x * k).addScaledVector(view.up, y * k * tall); l.scale.set(kx, ky, kx); l.half = [w * kx, h * ky]; l.deep = DEPTH * kx
       ex.copy(l.home).sub(view.eye); l.u.uHome.value.set(ex.dot(view.right) / kx, ex.dot(view.up) / ky); l.u.uBack.value.z = (DEPTH * kx) / view.dist(l.home)
       l.root.scale.copy(l.scale); l.root.position.copy(l.home); l.root.quaternion.copy(view.sheet)
     }

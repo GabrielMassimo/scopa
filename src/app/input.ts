@@ -79,8 +79,8 @@ export class Input {
     const L = this.dir.fx.layout, cards = this.cards
     cards.forEach((c, i) => {
       const p = L.hand(0, cards.length, i)
-      // Im Querformat liegen Hand und Tisch dicht beieinander, dort weichen lieber die anderen nach unten aus
-      if (i === this.sel) { p.pos.y += lerp(0.5, 0.3, L.wide); p.pos.z -= lerp(0.55, 0, L.wide); p.scale *= 1.07 } else if (this.sel !== null) p.pos.z += lerp(0.06, 0.2, L.wide)
+      // Im Querformat liegen Hand und Tisch dicht beieinander, dort steigt sie nur nach oben. Die anderen rücken kaum weg, sonst schnitte der Bildrand sie ab
+      if (i === this.sel) { p.pos.y += lerp(0.5, 0.3, L.wide); p.pos.z -= lerp(0.55, 0, L.wide); p.scale *= 1.07 } else if (this.sel !== null) p.pos.z += 0.03
       this.shade(c, this.sel === null || i === this.sel ? 1 : 0.84)
       if (this.drag?.moved && this.drag.i === i) return
       void c.fly(p, { dur: 0.22, ease: i === this.sel ? outBack : outCubic })

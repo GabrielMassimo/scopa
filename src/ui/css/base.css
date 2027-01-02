@@ -12,6 +12,9 @@
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--nachtbraun); color: var(--tusche); }
+/* iPhone: Streifen, in den kein Bild reicht, in der Farbe des Tisches (src/app/rim.ts, Skript in index.html) */
+html[data-luecke], html[data-luecke] body { height: 100vh; }
+html[data-luecke] { background: var(--rand, var(--nachtbraun)); transition: background-color var(--rand-zeit, 0.5s); } html[data-luecke] body { background: none; }
 body { font: 700 17px/1.4 var(--klein); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 #app { position: fixed; inset: 0; overflow: hidden; overflow: clip; }
 canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }

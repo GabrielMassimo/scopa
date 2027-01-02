@@ -1,9 +1,9 @@
 // Rezept je Klang. `level` ist die Ziel-Lautheit (gehörrichtig, lauteste Zehntelsekunde, dB):
 // Karten leise, Sonderzüge deutlich, Scopa am lautesten.
-import type { SoundName } from './audio.ts'
+import type { Effect, SoundName } from './audio.ts'
 import { type F, type Rand, Tape, between, drive, drop, filter, finish, glide, line, modes, noise, randomFor, saw, shape, silence, sine, strike, unit } from './dsp.ts'
 import {
-  bell, brass, coin, cup, droplet, drum, embers, gust, jingles, mandolin, marble, marranzano, roll, rub, rumble, skin, slap, snap, voice, woodHit,
+  bell, brass, coin, cup, droplet, drum, embers, gust, jingles, mandolin, marble, marranzano, roll, rub, rumble, skin, slap, snap, woodHit,
 } from './instruments.ts'
 
 export interface Recipe {
@@ -48,7 +48,76 @@ export function riffle(r: Rand, tap: (r: Rand, weight: number) => F): Tape {
   return t.lay(tap(r, 0.8), 1.22, 0.75).lay(tap(r, 0.8), 1.4, 0.95)
 }
 
-export const RECIPES: Record<SoundName, Recipe> = {
+/** Der große Schlag der Scopa. `tune`: mit Akkord, Lauf und Tremolo, sonst nur Fell, Holz, Stein und Wind */
+const impact = (tune: boolean): Recipe['make'] => (r) => {
+  // Neben der Musik fällt der zweite Schlag mit dem ersten Buchstaben zusammen, der hat seinen eigenen
+  const t = new Tape(5), end = 1.06, again = tune ? 1 : 0.5
+  // Einschlag
+  t.lay(drive(unit(sine(2, drop(150, 37, 0.07), strike(0.0015, 1.1))), 2.8), 0, 0.66).lay(drum(r, 55, 0.9, 3), 0, 0.6).lay(woodHit(r, 235, 1.6), 0, 0.62).lay(marble(r, 300, 1.8), 0, 0.7).lay(slap(r), 0, 0.8).lay(snap(r, 0.7), 0, 0.5)
+  t.lay(gust(1.3, r, glide([0, 7200], [0.25, 1500], [1.3, 260]), 0.5, strike(0.0015, 0.8)), 0, 0.85)
+  for (const p of [-0.6, 0, 0.6]) t.lay(jingles(r, 10, 2.4), 0.002, 0.5, p)
+  // Tasse und Löffel springen, die Flaschen hinter der Bar antworten
+  t.lay(cup(r, 6), 0.07, 0.26, 0.6).lay(cup(r, 5), 0.16, 0.14, -0.7)
+  if (tune) {
+    const stab = line([0, 0], [0.02, 1], [0.16, 0.6], [0.42, 0])
+    brass(t, [38, 50, 57, 62, 66, 69, 74], 0.004, 0.45, r, 1.35, stab, 9);
+    [50, 57, 62, 66, 69, 74, 78].forEach((m, i) => t.lay(mandolin(m, 1.2, r), i * 0.006, 0.42, (i - 3) * 0.24))
+    // Tamburello-Wirbel und Lauf hinauf, beides schwillt an und reißt kurz vor dem zweiten Schlag ab
+    const grow = (s: number) => 0.62 + 0.55 * ((s - 0.18) / 0.8)
+    roll(t, r, 0.15, 0.97, () => 21, line([0, 0.4], [0.82, 1.25]), 0.55);
+    [62, 64, 66, 67, 69, 71, 73, 74, 76, 78, 79, 81, 83, 85].forEach((m, i) => { const at = 0.18 + i * 0.0585; t.lay(mandolin(m, 0.42, r, { ring: 0.7 }), at, grow(at), Math.sin(i * 0.9) * 0.55).lay(mandolin(m - 12, 0.4, r, { ring: 0.6 }), at + 0.004, 0.5 * grow(at), -Math.sin(i * 0.9) * 0.4).lay(mandolin(m + 12 > 90 ? m : m + 12, 0.36, r, { ring: 0.6 }), at + 0.006, 0.42 * grow(at), -Math.sin(i * 0.9) * 0.55) })
+  }
+  t.lay(gust(0.8, r, glide([0, 700], [0.78, 7800]), 1.2, line([0, 0], [0.76, 1], [0.8, 0])), end - 0.83, 0.3)
+  for (const c of [t.l, t.r]) for (let i = Math.round((end - 0.05) * 48000); i < c.length; i++) { const s = i / 48000 - end; c[i]! *= s < -0.02 ? 1 - 0.75 * ((s + 0.05) / 0.03) : s < 0 ? 0.25 : Math.min(1, 0.25 + s * 3) }
+  // Schlussschlag, danach Ausbruch und Nachglühen
+  t.lay(drum(r, 49, 1.3, 2.8), end, 0.78 * again).lay(slap(r), end, 0.7 * again).lay(marble(r, 300, 1.6), end, 0.5 * again).lay(jingles(r, 12, 2.6), end, 0.56 * again, -0.3).lay(jingles(r, 12, 2.6), end, 0.56 * again, 0.3).lay(gust(1.2, r, glide([0, 5200], [1.2, 320]), 0.5, strike(0.002, 0.9)), end, 0.5 * again)
+  if (tune) {
+    // Nach dem Schlag tritt der Akkord zurück, solange die Zeichen einschlagen, und schwillt mit dem letzten wieder an
+    brass(t, [50, 57, 62, 66, 69, 74, 78], end, 1.8, r, 1.4, line([0, 0], [0.025, 1], [0.16, 0.46], [0.66, 0.4], [0.8, 0.72], [1.75, 0]), 8);
+    [50, 57, 62, 66, 69, 74, 78, 86].forEach((m, i) => t.lay(mandolin(m, 2, r, { ring: 1.2 }), end + i * 0.008, 0.4, (i - 3.5) * 0.22).lay(bell(m + 12, 2.2, r), end + i * 0.008, 0.2, (3.5 - i) * 0.24))
+    const trem = [mandolin(86, 0.3, r), mandolin(86, 0.3, r), mandolin(90, 0.3, r)]
+    for (let i = 0, s = end + 0.74; s < end + 2.2; i++, s += between(r, 0.056, 0.064)) t.add(trem[i % 3]!, s, 0.5 * (1 - (s - end - 0.74) / 1.6), i % 2 ? 0.5 : -0.5)
+  }
+  rumble(t, r, 0.05, 4.4, 0.26, line([0, 0], [0.9, 0.5], [1.15, 0.8], [1.8, 1], [4.3, 0]))
+  embers(t, r, 1.1, 3.6, 34, 0.2)
+  return t.hall(0.22, 2.4, 4600)
+}
+/** Der goldene Schlag der Sieben, `tune` wie bei impact */
+const golden = (tune: boolean): Recipe['make'] => (r) => {
+  const t = new Tape(5.6), STEP = 0.128, first = 0.34, top = first + 7 * STEP
+  // Einschlag: Trommel, Schellen, tiefer Grund, die Tasse klirrt mit
+  t.lay(drum(r, 49, 0.9, 2.6), 0, 0.85).lay(marble(r, 300, 1.6), 0, 0.5).lay(slap(r), 0, 0.55).lay(jingles(r, 10, 2.4), 0.003, 0.6)
+  t.lay(gust(0.7, r, glide([0, 9500], [0.2, 4200], [0.7, 1200]), 0.6, strike(0.0015, 0.42)), 0, 0.62).lay(sine(3.2, 73.42, strike(0.02, 2.6)), 0, 0.16).lay(cup(r, 4), 0.09, 0.07, 0.6);
+  if (tune) {
+    // Goldener Akkord, von unten nach oben aufgefächert, noch ohne Spitze
+    [50, 57, 62, 66, 69, 74].forEach((m, i) => t.lay(bell(m, 3 - i * 0.2, r), i * 0.02, 0.36 - i * 0.02, (i % 2 ? 1 : -1) * (0.15 + i * 0.1)));
+    [50, 57, 62, 66, 69, 74].forEach((m, i) => t.lay(mandolin(m, 2.2, r, { ring: 1.3 }), 0.004 + i * 0.014, 0.4, (i - 2.5) * 0.26))
+    // Fläche aus drei ungleich starken Stimmen, damit sie schimmert statt auf- und abzupumpen
+    const glow = line([0, 0], [0.09, 0.8], [0.7, 0.55], [top, 1], [2.4, 0.6], [4, 0]);
+    [50, 57, 62, 66, 69, 76].forEach((m, i) => { for (const [d, v] of [[1, 1], [0.9958, 0.3], [1.0047, 0.26]] as const) t.lay(shape(filter(pad(440 * 2 ** ((m - 69) / 12) * d, 4, () => 1, r), 'lp', glide([0, 700], [0.12, 2600], [0.7, 1500], [top, 4600], [2.4, 2200], [4, 700]), 0.7), glow), 0, 0.17 * v, (i - 2.5) * 0.2 + (d === 1 ? 0 : d > 1 ? 0.4 : -0.4)) })
+  }
+  // Sieben Münzen, sieben Töne hinauf, jede etwas stärker als die vorige. Ohne eigene Töne weder Dur noch Moll, das passt unter jede Musik
+  ;(tune ? [74, 76, 78, 81, 83, 85, 86] : [74, 76, 79, 81, 86, 88, 93]).forEach((m, i) => {
+    const at = first + i * STEP, pan = -0.6 + i * 0.2, v = 0.62 + i * 0.05
+    t.lay(coin(r, 440 * 2 ** ((m + 24 - 69) / 12), 0.8, 0.15), at, v * 0.55, pan)
+    if (tune) t.lay(bell(m + 12, 1.5, r, 1), at, v, pan).lay(mandolin(m, 0.5, r, { ring: 0.7 }), at, v * 0.4, -pan * 0.5)
+  })
+  // Schimmer zieht hoch, auf dem achten Schlag blüht alles auf
+  t.lay(gust(0.62, r, glide([0, 2800], [0.6, 11000]), 1.1, line([0, 0], [0.56, 1], [0.62, 0])), top - 0.58, 0.13)
+  t.lay(drum(r, 73, 0.6, 1.8), top, 0.4).lay(jingles(r, 9, 2.6), top, 0.3, -0.3).lay(jingles(r, 7, 2.6), top + 0.01, 0.3, 0.3);
+  if (tune) {
+    [62, 69, 74, 78, 81, 86, 90, 93, 98].forEach((m, i) => t.lay(bell(m, 3 - i * 0.16, r), top + i * 0.011, 0.44 - i * 0.022, (i % 2 ? -1 : 1) * (0.1 + i * 0.09)))
+    const trem = [mandolin(86, 0.3, r), mandolin(86, 0.3, r), mandolin(90, 0.3, r)]
+    for (let i = 0, s = top; s < top + 1.7; i++, s += between(r, 0.058, 0.066)) t.add(trem[i % 3]!, s, 0.24 * (1 - (s - top) / 1.8), i % 2 ? 0.45 : -0.45)
+  }
+  // Münzregen, der ausrollt
+  for (let i = 0; i < 26; i++) { const u = r(); t.lay(coin(r, 440 * 2 ** (([98, 102, 105, 110][i % 4]! - 69) / 12), between(r, 0.35, 0.6), 0.3), top + 0.04 + 1.7 * u ** 1.3, between(r, 0.08, 0.2) * (1 - 0.6 * u), between(r, -0.9, 0.9)) }
+  return t.hall(0.3, 2.6, 6400, 0.022)
+}
+/** Diese Klänge bringen eigene Töne mit. Neben der Musik eines großen Moments tritt ihre Fassung ohne Töne ein */
+export const BARE: Partial<Record<SoundName, Effect>> = { scopaHit: 'scopaBlow', settebelloHit: 'settebelloBlow' }
+
+export const RECIPES: Record<Effect, Recipe> = {
   // ---------- Karten ----------
   cardSlide: { level: -32, variants: 4, room: 0.06, poly: 5, jitter: CARD, make: (r) => rub(0.3, r, 1500, 3300, line([0, 0], [0.05, 0.8], [0.12, 1], [0.3, 0])) },
   cardFlick: { level: -30, variants: 4, room: 0.08, poly: 6, jitter: CARD, make: (r) => snap(r) },
@@ -158,32 +227,12 @@ export const RECIPES: Record<SoundName, Recipe> = {
   },
   settebelloHit: {
     level: -11, room: 0.3, poly: 1, keep: true, cuts: ['settebelloMelt', 'settebelloRisk', 'drumroll'], duck: [0.95, 3.4],
-    make: (r) => {
-      const t = new Tape(5.6), STEP = 0.128, first = 0.34, top = first + 7 * STEP
-      // Einschlag: Trommel, Schellen, tiefer Grund, die Tasse klirrt mit
-      t.lay(drum(r, 49, 0.9, 2.6), 0, 0.85).lay(marble(r, 300, 1.6), 0, 0.5).lay(slap(r), 0, 0.55).lay(jingles(r, 10, 2.4), 0.003, 0.6)
-      t.lay(gust(0.7, r, glide([0, 9500], [0.2, 4200], [0.7, 1200]), 0.6, strike(0.0015, 0.42)), 0, 0.62).lay(sine(3.2, 73.42, strike(0.02, 2.6)), 0, 0.16).lay(cup(r, 4), 0.09, 0.07, 0.6);
-      // Goldener Akkord, von unten nach oben aufgefächert, noch ohne Spitze
-      [50, 57, 62, 66, 69, 74].forEach((m, i) => t.lay(bell(m, 3 - i * 0.2, r), i * 0.02, 0.36 - i * 0.02, (i % 2 ? 1 : -1) * (0.15 + i * 0.1)));
-      [50, 57, 62, 66, 69, 74].forEach((m, i) => t.lay(mandolin(m, 2.2, r, { ring: 1.3 }), 0.004 + i * 0.014, 0.4, (i - 2.5) * 0.26))
-      // Fläche aus drei ungleich starken Stimmen, damit sie schimmert statt auf- und abzupumpen
-      const glow = line([0, 0], [0.09, 0.8], [0.7, 0.55], [top, 1], [2.4, 0.6], [4, 0]);
-      [50, 57, 62, 66, 69, 76].forEach((m, i) => { for (const [d, v] of [[1, 1], [0.9958, 0.3], [1.0047, 0.26]] as const) t.lay(shape(filter(pad(440 * 2 ** ((m - 69) / 12) * d, 4, () => 1, r), 'lp', glide([0, 700], [0.12, 2600], [0.7, 1500], [top, 4600], [2.4, 2200], [4, 700]), 0.7), glow), 0, 0.17 * v, (i - 2.5) * 0.2 + (d === 1 ? 0 : d > 1 ? 0.4 : -0.4)) })
-      // Sieben Münzen, sieben Töne hinauf, jede etwas stärker als die vorige
-      ;[74, 76, 78, 81, 83, 85, 86].forEach((m, i) => {
-        const at = first + i * STEP, pan = -0.6 + i * 0.2, v = 0.62 + i * 0.05
-        t.lay(coin(r, 440 * 2 ** ((m + 24 - 69) / 12), 0.8, 0.15), at, v * 0.55, pan).lay(bell(m + 12, 1.5, r, 1), at, v, pan).lay(mandolin(m, 0.5, r, { ring: 0.7 }), at, v * 0.4, -pan * 0.5)
-      })
-      // Schimmer zieht hoch, auf dem achten Schlag blüht alles auf
-      t.lay(gust(0.62, r, glide([0, 2800], [0.6, 11000]), 1.1, line([0, 0], [0.56, 1], [0.62, 0])), top - 0.58, 0.13)
-      t.lay(drum(r, 73, 0.6, 1.8), top, 0.4).lay(jingles(r, 9, 2.6), top, 0.3, -0.3).lay(jingles(r, 7, 2.6), top + 0.01, 0.3, 0.3);
-      [62, 69, 74, 78, 81, 86, 90, 93, 98].forEach((m, i) => t.lay(bell(m, 3 - i * 0.16, r), top + i * 0.011, 0.44 - i * 0.022, (i % 2 ? -1 : 1) * (0.1 + i * 0.09)))
-      const trem = [mandolin(86, 0.3, r), mandolin(86, 0.3, r), mandolin(90, 0.3, r)]
-      for (let i = 0, s = top; s < top + 1.7; i++, s += between(r, 0.058, 0.066)) t.add(trem[i % 3]!, s, 0.24 * (1 - (s - top) / 1.8), i % 2 ? 0.45 : -0.45)
-      // Münzregen, der ausrollt
-      for (let i = 0; i < 26; i++) { const u = r(); t.lay(coin(r, 440 * 2 ** (([98, 102, 105, 110][i % 4]! - 69) / 12), between(r, 0.35, 0.6), 0.3), top + 0.04 + 1.7 * u ** 1.3, between(r, 0.08, 0.2) * (1 - 0.6 * u), between(r, -0.9, 0.9)) }
-      return t.hall(0.3, 2.6, 6400, 0.022)
-    },
+    make: golden(true),
+  },
+  // Wie scopaBlow: Trommel, Schellen und Münzen, den Akkord gibt die Musik des Moments
+  settebelloBlow: {
+    level: -11, room: 0.3, poly: 1, keep: true, cuts: ['settebelloMelt', 'settebelloRisk', 'drumroll'], duck: [0.95, 3.4],
+    make: golden(false),
   },
 
   // ---------- Scopa ----------
@@ -227,37 +276,15 @@ export const RECIPES: Record<SoundName, Recipe> = {
       return t
     },
   },
+  // Nur der Schlag selbst, ohne Töne: Die Musik dazu steht in moments/
   scopaHit: {
     level: -8, room: 0.22, poly: 1, keep: true, cuts: ['scopaCharge'], duck: [1, 3],
-    make: (r) => {
-      const t = new Tape(5), end = 1.06
-      // Einschlag
-      t.lay(drive(unit(sine(2, drop(150, 37, 0.07), strike(0.0015, 1.1))), 2.8), 0, 0.66).lay(drum(r, 55, 0.9, 3), 0, 0.6).lay(woodHit(r, 235, 1.6), 0, 0.62).lay(marble(r, 300, 1.8), 0, 0.7).lay(slap(r), 0, 0.8).lay(snap(r, 0.7), 0, 0.5)
-      t.lay(gust(1.3, r, glide([0, 7200], [0.25, 1500], [1.3, 260]), 0.5, strike(0.0015, 0.8)), 0, 0.85)
-      for (const p of [-0.6, 0, 0.6]) t.lay(jingles(r, 10, 2.4), 0.002, 0.5, p)
-      // Tasse und Löffel springen, die Flaschen hinter der Bar antworten
-      t.lay(cup(r, 6), 0.07, 0.26, 0.6).lay(cup(r, 5), 0.16, 0.14, -0.7)
-      const stab = line([0, 0], [0.02, 1], [0.16, 0.6], [0.42, 0])
-      brass(t, [38, 50, 57, 62, 66, 69, 74], 0.004, 0.45, r, 1.35, stab, 9);
-      [50, 57, 62, 66, 69, 74, 78].forEach((m, i) => t.lay(mandolin(m, 1.2, r), i * 0.006, 0.42, (i - 3) * 0.24))
-      // Tamburello-Wirbel und Lauf hinauf, beides schwillt an und reißt kurz vor dem zweiten Schlag ab
-      const grow = (s: number) => 0.62 + 0.55 * ((s - 0.18) / 0.8)
-      roll(t, r, 0.15, 0.97, () => 21, line([0, 0.4], [0.82, 1.25]), 0.55);
-      [62, 64, 66, 67, 69, 71, 73, 74, 76, 78, 79, 81, 83, 85].forEach((m, i) => { const at = 0.18 + i * 0.0585; t.lay(mandolin(m, 0.42, r, { ring: 0.7 }), at, grow(at), Math.sin(i * 0.9) * 0.55).lay(mandolin(m - 12, 0.4, r, { ring: 0.6 }), at + 0.004, 0.5 * grow(at), -Math.sin(i * 0.9) * 0.4).lay(mandolin(m + 12 > 90 ? m : m + 12, 0.36, r, { ring: 0.6 }), at + 0.006, 0.42 * grow(at), -Math.sin(i * 0.9) * 0.55) })
-      t.lay(gust(0.8, r, glide([0, 700], [0.78, 7800]), 1.2, line([0, 0], [0.76, 1], [0.8, 0])), end - 0.83, 0.3)
-      for (const c of [t.l, t.r]) for (let i = Math.round((end - 0.05) * 48000); i < c.length; i++) { const s = i / 48000 - end; c[i]! *= s < -0.02 ? 1 - 0.75 * ((s + 0.05) / 0.03) : s < 0 ? 0.25 : Math.min(1, 0.25 + s * 3) }
-      // Schlussschlag, danach Ausbruch und Nachglühen
-      const ring = line([0, 0], [0.025, 1], [0.16, 0.46], [0.66, 0.4], [0.8, 0.72], [1.75, 0])
-      t.lay(drum(r, 49, 1.3, 2.8), end, 0.78).lay(slap(r), end, 0.7).lay(marble(r, 300, 1.6), end, 0.5).lay(jingles(r, 12, 2.6), end, 0.56, -0.3).lay(jingles(r, 12, 2.6), end, 0.56, 0.3).lay(gust(1.2, r, glide([0, 5200], [1.2, 320]), 0.5, strike(0.002, 0.9)), end, 0.5)
-      // Nach dem Schlag tritt der Akkord zurück, solange die Zeichen einschlagen, und schwillt mit dem letzten wieder an
-      brass(t, [50, 57, 62, 66, 69, 74, 78], end, 1.8, r, 1.4, ring, 8);
-      [50, 57, 62, 66, 69, 74, 78, 86].forEach((m, i) => t.lay(mandolin(m, 2, r, { ring: 1.2 }), end + i * 0.008, 0.4, (i - 3.5) * 0.22).lay(bell(m + 12, 2.2, r), end + i * 0.008, 0.2, (3.5 - i) * 0.24))
-      const trem = [mandolin(86, 0.3, r), mandolin(86, 0.3, r), mandolin(90, 0.3, r)]
-      for (let i = 0, s = end + 0.74; s < end + 2.2; i++, s += between(r, 0.056, 0.064)) t.add(trem[i % 3]!, s, 0.5 * (1 - (s - end - 0.74) / 1.6), i % 2 ? 0.5 : -0.5)
-      rumble(t, r, 0.05, 4.4, 0.26, line([0, 0], [0.9, 0.5], [1.15, 0.8], [1.8, 1], [4.3, 0]))
-      embers(t, r, 1.1, 3.6, 34, 0.2)
-      return t.hall(0.22, 2.4, 4600)
-    },
+    make: impact(true),
+  },
+  // Nur der Schlag, ohne eigene Töne. Er fällt neben der Musik eines großen Moments statt des vollen (BARE)
+  scopaBlow: {
+    level: -9, room: 0.22, poly: 1, keep: true, cuts: ['scopaCharge'], duck: [1, 3],
+    make: impact(false),
   },
   eruption: {
     level: -11, room: 0.18, poly: 1, keep: true, duck: [0.8, 3],
@@ -278,25 +305,6 @@ export const RECIPES: Record<SoundName, Recipe> = {
       // Im Café zittern Tasse und Flaschen mit
       for (const [at, v, p] of [[0.1, 0.8, 0.6], [0.86, 1, -0.6], [1.12, 0.6, 0.7], [1.42, 0.7, -0.5], [1.8, 0.4, 0.5], [2.2, 0.35, -0.7]] as const) t.lay(cup(r, 5), at, 0.13 * v, p)
       return t.hall(0.2, 2.4, 3200)
-    },
-  },
-  cheer: {
-    level: -16, variants: 2, room: 0.3, poly: 1, keep: true, duck: [0.3, 1.8],
-    make: (r) => {
-      const t = new Tape(3)
-      // Die Runde am Tisch ruft „Eeeh!"
-      for (let i = 0; i < 15; i++) {
-        const low = i % 3 !== 0, f = low ? between(r, 145, 235) : between(r, 270, 400), sec = between(r, 1.2, 2.1), top = between(r, 1.18, 1.42)
-        const vowel = r() < 0.65 ? ([glide([0, 480], [0.5, 640]), glide([0, 1950], [0.6, 1650]), 2600] as const) : ([glide([0, 620], [0.4, 760]), glide([0, 1500], [0.4, 1180]), 2500] as const)
-        const k = low ? 1 : 1.14, mouth = vowel.map((v) => (typeof v === 'number' ? v * k : (s: number) => v(s) * k)) as unknown as typeof vowel
-        t.lay(voice(sec, r, glide([0, f], [0.25, f * top], [sec * 0.6, f * top * 0.97], [sec, f * 0.82]), mouth, line([0, 0], [between(r, 0.05, 0.16), 1], [sec * 0.55, 0.8], [sec, 0])), between(r, 0, 0.28), between(r, 0.13, 0.26), between(r, -0.9, 0.9))
-      }
-      // Klatschen, jeder in seinem Takt
-      for (let p = 0; p < 9; p++) {
-        const pan = between(r, -0.9, 0.9), tone = between(r, 950, 1750), gap = between(r, 0.17, 0.24)
-        for (let s = between(r, 0.15, 0.5); s < 2.35; s += gap * between(r, 0.9, 1.1)) t.lay(shape(filter(noise(0.05, r), 'bp', tone * between(r, 0.9, 1.1), 1.1), strike(0.0008, 0.028)), s, 0.17 * (1 - s / 2.9) * between(r, 0.6, 1), pan)
-      }
-      return t.hall(0.2, 1.2, 3600)
     },
   },
 
@@ -346,30 +354,6 @@ export const RECIPES: Record<SoundName, Recipe> = {
   },
 
   // ---------- Schluss ----------
-  winFanfare: {
-    level: -13.5, room: 0.22, poly: 1, keep: true, duck: [1, 4],
-    make: (r) => {
-      const t = new Tape(5.8), e = 0.142
-      // Drei Takte 6/8 in Dur, dann der große Schluss
-      const tune: [number, number][] = [[0, 69], [1, 74], [2, 78], [3, 81], [5, 78], [6, 79], [7, 83], [8, 79], [9, 76], [10, 78], [11, 79], [12, 81], [13, 79], [14, 78], [15, 76], [16, 79], [17, 73]]
-      // Zweite Stimme darunter, in der Tonart D-Dur. Im zweiten Takt (G-Dur) liegt unter dem g das d, nicht das e
-      const third: Record<number, number> = { 9: 3, 2: 5, 6: 4, 7: 3, 11: 4, 4: 3, 1: 4 }
-      for (const [at, m] of tune) t.lay(mandolin(m, 0.9, r), at * e, 0.46, -0.25).lay(mandolin(m - (m === 79 && at < 9 ? 5 : third[m % 12]!), 0.8, r), at * e + 0.006, 0.3, 0.35)
-      const hit = line([0, 0], [0.018, 1], [0.12, 0.6], [0.3, 0])
-      for (const [at, chord] of [[0, [50, 57, 62, 66]], [3, [50, 57, 62, 66]], [6, [43, 55, 59, 62]], [9, [45, 57, 61, 64]], [12, [50, 57, 62, 66]], [15, [45, 57, 61, 67]]] as const) {
-        brass(t, chord, at * e, 0.34, r, 0.7, hit)
-        t.lay(skin(r, 98), at * e, 0.6).lay(jingles(r, 6), at * e, 0.3, 0.2)
-        for (const o of [1, 2]) t.lay(slap(r), (at + o) * e, o === 2 ? 0.26 : 0.16, 0.2).lay(jingles(r, 4, 0.7), (at + o) * e, 0.16, -0.2)
-      }
-      const end = 18 * e, ring = line([0, 0], [0.03, 1], [0.5, 0.75], [2.4, 0])
-      brass(t, [38, 50, 57, 62, 66, 69, 74], end, 2.45, r, 1.1, ring, 8)
-      t.lay(drum(r, 49, 1.2, 2.6), end, 0.7).lay(jingles(r, 12, 2.4), end, 0.45);
-      [50, 57, 62, 66, 69, 74, 78, 81, 86].forEach((m, i) => t.lay(mandolin(m, 2.2, r, { ring: 1.3 }), end + i * 0.012, 0.3, (i - 4) * 0.2).lay(bell(m + 12, 2.6, r), end + i * 0.03, 0.12, (4 - i) * 0.2))
-      const trem = [mandolin(86, 0.3, r), mandolin(86, 0.3, r)]
-      for (let i = 0, s = end + 0.1; s < end + 1.9; i++, s += between(r, 0.06, 0.068)) t.add(trem[i % 2]!, s, 0.2 * Math.sin((Math.PI * (s - end)) / 1.95), 0.3)
-      return t.hall(0.22, 2.2, 5000)
-    },
-  },
   loseCadence: {
     level: -18, room: 0.28, poly: 1, keep: true, duck: [0.9, 3.4],
     make: (r) => {
@@ -398,9 +382,9 @@ function creaks(sec: number, f: (t: number) => number): F {
   return x
 }
 
-export const NAMES = Object.keys(RECIPES) as SoundName[]
+export const NAMES = Object.keys(RECIPES) as Effect[]
 /** Rechnet eine Fassung fertig aus: ein Kanal (mittig) oder zwei */
-export function render(name: SoundName, variant = 0): F[] {
+export function render(name: Effect, variant = 0): F[] {
   const k = RECIPES[name]
   return finish(k.make(randomFor(`${name}#${variant}`), variant), k.level)
 }

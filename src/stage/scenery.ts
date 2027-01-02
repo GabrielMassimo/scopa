@@ -26,9 +26,9 @@ export interface Scenery {
   erupt(power: number): void
   /** Schlag auf den Tisch: Gedeck wackelt */
   jolt(at: THREE.Vector3, power: number): void
-  /** Licht läuft von einem Punkt aus durch den Tisch und verlischt */
-  veins(at: THREE.Vector3, power: number, dur: number, color: THREE.ColorRepresentation): void
   layout(aspect: number): void
+  /** Licht läuft von einem Punkt aus durch die Fugen des Tisches und verlischt. Fehlt im Café, der Marmor ist dicht */
+  readonly veins?: (at: THREE.Vector3, power: number, dur: number, color: THREE.ColorRepresentation) => void
   /** Rakete am offenen Himmel, Ort im Bildraum. Erfüllt sich beim Knall nach 0,5 s. Fehlt im Café, dort malt count/fireworks.ts sie ins Fenster */
   readonly rocket?: (x: number, y: number, size: number, color: THREE.ColorRepresentation, tip: THREE.ColorRepresentation) => Promise<void>
   /** Wasser läuft in `seconds` einmal über den Tisch und nimmt mit, was darauf liegt (nur gemalt). Fehlt im Café */

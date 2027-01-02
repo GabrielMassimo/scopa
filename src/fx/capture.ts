@@ -2,12 +2,11 @@ import * as THREE from 'three'
 import type { CardView, Pose } from '../cards/card.ts'
 import { CARD_H, CARD_T } from '../cards/geometry.ts'
 import { rest } from '../cards/layout.ts'
-import { outCubic } from '../core/ease.ts'
 import { clamp, lerp, reducedMotion, rnd } from '../core/util.ts'
 import { rankOf, type Player } from '../game/types.ts'
 import type { Fx, Take } from './context.ts'
 import { carry, gather } from './lay/carry.ts'
-import { FLIGHT, toss, V, Y } from './lay/motion.ts'
+import { FLIGHT, glide, toss, V, Y } from './lay/motion.ts'
 
 const flat = (x: number, y: number, z: number, scale: number, yaw = 0): Pose => ({ pos: V(x, y, z), quat: new THREE.Quaternion().setFromAxisAngle(Y, yaw), scale })
 const normal = V()
@@ -28,19 +27,20 @@ export async function capture(fx: Fx, take: Take): Promise<void> {
   const { card, taken, player, toPile } = take, { clock, layout } = fx, n = taken.length, all = [...taken, card], wide = layout.wide
   card.halt(); card.calm()
   if (!n) return carry(fx, all, toPile, 0.4)
-  const spots = taken.map((c) => c.pose), s = spots[0]!.scale, mid = spots.reduce((v, p) => v.addScaledVector(p.pos, 1 / n), V()), calm = reducedMotion()
+  // Breit ist zwischen den Händen nur ein schmaler Streifen frei: Die Reihe wird dort etwas kleiner, sonst steckte sie unter den Karten des Gegners
+  const spots = taken.map((c) => c.pose), s = Math.min(spots[0]!.scale, n > 1 ? lerp(9, 0.98, wide) : 9), mid = spots.reduce((v, p) => v.addScaledVector(p.pos, 1 / n), V()), calm = reducedMotion()
   const back = quiet(fx, all), base = rest + 0.02, edge = lerp(2.12, 5, wide) - s / 2
   // Genommene Karten nebeneinander in Leserichtung, die gespielte liegt am rechten Ende wie das Ergebnis einer Rechnung.
-  // Eine einzelne bleibt liegen, die gespielte legt sich zur Tischmitte hin versetzt darauf.
+  // Eine einzelne bleibt liegen, die gespielte legt sich zur Tischmitte hin versetzt darauf. Breit kaum nach unten, dort verschwände sie unter den Handkarten, hochkant aus der vorderen Reihe ebenso.
   const last = 0.88 * s, step = Math.min(1.03 * s, (2 * edge - last) / Math.max(1, n - 1)), long = (n - 1) * step + last, side = n > 1 || mid.x < 0.3 ? 1 : -1
-  const x0 = n === 1 ? mid.x : clamp(mid.x * 0.45 - long / 2, -edge, edge - long), z0 = n === 1 ? mid.z : Math.min(mid.z, lerp(-0.12, -0.3, wide))
+  const x0 = n === 1 ? mid.x : clamp(mid.x * 0.45 - long / 2, -edge, edge - long), z0 = n === 1 ? mid.z : Math.min(mid.z, lerp(-0.12, -0.14, wide))
   // Ab drei Karten leicht aufgefächert, und mit etwas Luft übereinander, damit jede ihren eigenen Schatten und Rand zeigt
   const fan = n > 2 ? 0.03 : 0.012, gap = step < s ? 0.035 : CARD_T * 1.2, at = (i: number) => i - n / 2
   const row = taken.map((_, i) => flat(x0 + i * step, base + i * gap, z0 + (n > 2 ? 0.014 * at(i) ** 2 * s : 0), s, n > 1 ? -fan * at(i) : 0))
-  const spot = flat(n === 1 ? x0 + side * 0.52 * s : x0 + long, base + n * gap + 0.01, z0 + (n === 1 ? 0.4 : 0.2) * s, s * 1.04, n === 1 ? -0.05 * side : -fan * n * 0.6)
+  const spot = flat(n === 1 ? x0 + side * 0.52 * s : x0 + long, base + n * gap + 0.01, n === 1 ? Math.min(z0 + lerp(0.4, 0.08, wide) * s, lerp(1.26, 9, wide)) : z0 + lerp(0.2, 0.1, wide) * s, s * 1.04, n === 1 ? -0.05 * side : -fan * n * 0.6)
   const sum = taken.reduce((v, c) => v + rankOf(c.id), 0), rank = rankOf(card.id), hold = n >= 3 ? 0.98 : 0.69, wait = n === 1 ? 0 : 0.06
   void gather(fx, taken, row, n === 1 ? 0.2 : 0.3)
-  const laid = calm ? card.fly(spot, { dur: 0.35, ease: outCubic }) : clock.wait(wait).then(() => toss(fx, card, spot, player))
+  const laid = clock.wait(wait).then(() => calm ? glide(fx, card, spot) : toss(fx, card, spot, player))
   // Ein Ass nimmt nach Hausregel den ganzen Tisch, da gibt es nichts zu rechnen
   const text = n === 1 ? '' : sum === rank ? `${taken.map((c) => rankOf(c.id)).join(' + ')} = ${sum}` : rank === 1 ? 'Asso piglia tutto!' : ''
   if (text) {

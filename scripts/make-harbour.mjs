@@ -1,5 +1,5 @@
-// Malt den Hafen von Palermo: Hintergrund, Maske, Planken, Gedeck. Eigene Zeichnung, alles aus diesem Skript.
-// node scripts/make-harbour.mjs [hafen|planken|gedeck] [--nach ordner] [--entwurf]   (Entwurf: klein und schnell)
+// Malt den Hafen von Palermo: Hintergrund, Maske, Planken. Eigene Zeichnung, alles aus diesem Skript.
+// node scripts/make-harbour.mjs [hafen|planken] [--nach ordner] [--entwurf]   (Entwurf: klein und schnell)
 import sharp from 'sharp'
 import { mkdirSync } from 'node:fs'
 const only = process.argv[2]?.startsWith('--') ? undefined : process.argv[2], at = process.argv.indexOf('--nach'), OUT = at > 0 ? process.argv[at + 1] : 'src/assets/porto'
@@ -150,20 +150,5 @@ async function planks() {
   return sharp(await sharp(all).extract({ left: 0, top: 0, width: N, height: N }).composite([{ input: over, left: 0, top: 0 }]).png().toBuffer()).webp({ quality: 86 }).toFile(`${OUT}/planken.webp`)
 }
 
-// ---------- Gedeck ----------
-async function plate() {
-  let rim = ''; const c = 360, R = 340
-  for (let i = 0; i < 16; i++) { const a = i * 22.5; rim += `<g transform="rotate(${a} ${c} ${c})"><path d="M${c},${c - R + 18}q26,22 0,54q-26,-32 0,-54Z" fill="${i % 2 ? '#e3a72c' : '#2c5f9e'}" stroke="#14305c" stroke-width="3.4"/><path d="M${c - 44},${c - R + 48}q22,-26 38,-6M${c + 44},${c - R + 48}q-22,-26 -38,-6" stroke="#2f7d5c" stroke-width="5" fill="none" stroke-linecap="round"/></g>` }
-  const lemon = (x, y, r, rot) => { let s = `<g transform="translate(${x} ${y}) rotate(${rot})"><circle r="${r}" fill="#f0c22e" stroke="#1b1a22" stroke-width="4"/><circle r="${r * 0.84}" fill="#fff3bf"/>`; for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283, b = a + 0.58, q = r * 0.76; s += `<path d="M${f1(Math.cos(a + 0.29) * r * 0.1)},${f1(Math.sin(a + 0.29) * r * 0.1)}L${f1(Math.cos(a) * q)},${f1(Math.sin(a) * q)}A${f1(q)},${f1(q)} 0 0 1 ${f1(Math.cos(b) * q)},${f1(Math.sin(b) * q)}Z" fill="#f8d648" stroke="#e0a823" stroke-width="1.5"/>` } return s + '</g>' }
-  let ice = ''; for (let i = 0; i < 90; i++) { const a = rnd(6.283), d = Math.sqrt(rnd()) * 92, x = 318 + Math.cos(a) * d, y = 330 + Math.sin(a) * d; ice += `<path d="M${f1(x)},${f1(y)}l${f1(rnd(-13, 13))},${f1(rnd(-10, 10))}l${f1(rnd(-12, 12))},${f1(rnd(-10, 10))}Z" fill="${['#fffbe2', '#f7ecb0', '#fff6cb', '#e9d98d'][Math.floor(rnd(4))]}" opacity="0.9"/>` }
-  const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720"><defs><radialGradient id="t" cx="0.36" cy="0.32" r="0.8"><stop offset="0" stop-color="#fffaf0"/><stop offset="0.7" stop-color="#efe2c6"/><stop offset="1" stop-color="#c3ae92"/></radialGradient><filter id="p"><feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="8"/><feDisplacementMap in="SourceGraphic" scale="6" xChannelSelector="R" yChannelSelector="G"/></filter><filter id="k" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="0.5" numOctaves="3" seed="6"/><feColorMatrix values="0 0 0 0 0.10  0 0 0 0 0.08  0 0 0 0 0.10  0.9 0 0 0 -0.42"/></filter><clipPath id="rund"><circle cx="${c}" cy="${c}" r="${R}"/></clipPath></defs>
-    <g filter="url(#p)"><circle cx="${c}" cy="${c}" r="${R}" fill="url(#t)" stroke="#1b1a22" stroke-width="7"/><circle cx="${c}" cy="${c}" r="${R - 9}" fill="none" stroke="#2c5f9e" stroke-width="9"/>${rim}<circle cx="${c}" cy="${c}" r="${R - 84}" fill="none" stroke="#2c5f9e" stroke-width="6"/><circle cx="${c}" cy="${c}" r="${R - 98}" fill="#f6ead0" stroke="#e3a72c" stroke-width="5"/>
-    <ellipse cx="342" cy="358" rx="138" ry="134" fill="#6f5b4c" opacity="0.38"/><circle cx="318" cy="330" r="128" fill="#d9ebe4" stroke="#1b1a22" stroke-width="6"/><circle cx="318" cy="330" r="116" fill="#a9ccc6" opacity="0.8"/><circle cx="318" cy="330" r="106" fill="#f3e39c" stroke="#7d8a70" stroke-width="3"/>${ice}<path d="M222,268A116,116 0 0 1 300,216" stroke="#ffffff" stroke-width="9" fill="none" stroke-linecap="round"/>
-    <path d="M322,300c-34,-46 6,-74 34,-70c10,34 -2,62 -34,70Z" fill="#4d9a5c" stroke="#173a2a" stroke-width="4.5"/><path d="M322,300c2,-44 52,-44 66,-20c-16,26 -46,30 -66,20Z" fill="#63b06b" stroke="#173a2a" stroke-width="4.5"/><path d="M324,298q14,-34 28,-60M326,298q28,-14 56,-16" stroke="#173a2a" stroke-width="2.4" fill="none"/>${lemon(432, 446, 62, 20)}</g>
-    <g clip-path="url(#rund)"><rect width="720" height="720" filter="url(#k)" opacity="0.35"/></g></svg>`)
-  await sharp(svg).webp({ quality: 88, alphaQuality: 95 }).toFile(`${OUT}/gedeck.webp`)
-  await sharp(svg).resize(10, 10).toBuffer()
-}
 if (!only || only === 'hafen') await harbour()
 if (!only || only === 'planken') await planks()
-if (!only || only === 'gedeck') await plate()

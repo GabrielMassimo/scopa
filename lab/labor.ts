@@ -84,13 +84,14 @@ const SCENES: Record<string, () => Promise<void>> = {
   rest: async () => { place([], [], [s(4), b(6), c(9)], [[c(2), s(2)], [s(1), s(3), b(3)]]); await dir.perform({ t: 'sweepRest', player: p, cards: [s(4), b(6), c(9)] }) },
   geben: () => dir.perform({ t: 'deal', round: 1, first: 0, hands: [[o(7), c(4), b(10)], [s(9), b(8), c(1)]], table: [s(4), b(6), o(3), c(9)] } as GameEvent),
   geben2: async () => { place([], [], [s(4), b(6)], [[c(2), s(2)], [s(1), s(3), b(3)]]); await dir.perform({ t: 'deal', round: 2, first: 0, hands: [[o(7), c(4), b(10)], [s(9), b(8), c(1)]], table: null }) },
-  /** &fall=pari (nur Gleichstände), verloren (Gegner holt die Partie), varianten (Napola, Re Bello). &tippen=1|2 überspringt nach &ab=<Sekunden> */
+  /** &fall=pari (nur Gleichstände), verloren (Gegner holt die Partie), varianten (Napola, Re Bello), knapp (erste Runde, ein Punkt zu zwei). &tippen=1|2 überspringt nach &ab=<Sekunden> */
   zaehlen: async () => {
     const kind = get('fall', ''), skip: { level: 0 | 1 | 2 } = { level: 0 }, n = kind === 'pari' ? 20 : 23, deck = [...Array(40).keys()], lost = kind === 'verloren', turn = <T>(a: [T, T]): [T, T] => (lost ? [a[1], a[0]] : a)
     const ties: HandScore['lines'] = [{ key: 'carte', value: [20, 20], points: [0, 0], cards: [deck.slice(0, 20), deck.slice(20)] }, { key: 'ori', value: [5, 5], points: [0, 0], cards: [[0, 2, 4, 6, 7], [1, 3, 5, 8, 9]] }, { key: 'primiera', value: [78, 78], points: [0, 0], cards: [[6, 15, 25, 36], [5, 16, 26, 35]] }]
     const extra: HandScore['lines'] = [{ key: 'napola', value: [4, 0], points: [4, 0], cards: [[0, 1, 2, 3], []] }, { key: 'reBello', value: [0, 1], points: [0, 1], cards: [[], [9]] }]
-    const s: HandScore = kind === 'pari' ? { lines: ties, total: [0, 0] } : kind === 'varianten' ? { lines: extra, total: [4, 1] } : { lines: score.lines.map((l) => ({ ...l, value: turn(l.value), points: turn(l.points), cards: turn(l.cards) })), total: turn(score.total) }
-    const before: [number, number] = kind ? [5, 7] : [6, 7]
+    const few: HandScore['lines'] = [score.lines[0]!, { ...score.lines[3]! }, { key: 'scope', value: [0, 1], points: [0, 1], cards: [[], [30]] }]
+    const s: HandScore = kind === 'knapp' ? { lines: few, total: [1, 2] } : kind === 'pari' ? { lines: ties, total: [0, 0] } : kind === 'varianten' ? { lines: extra, total: [4, 1] } : { lines: score.lines.map((l) => ({ ...l, value: turn(l.value), points: turn(l.points), cards: turn(l.cards) })), total: turn(score.total) }
+    const before: [number, number] = kind === 'knapp' ? [0, 0] : kind ? [5, 7] : [6, 7]
     place([], [], [], turn([deck.slice(0, n), deck.slice(n)]))
     if (q.has('tippen')) void fx.clock.wait(Number(get('ab', '1'))).then(() => { skip.level = Number(get('tippen', '1')) as 1 | 2 })
     await countShow(fx, { score: s, before, after: [before[0] + s.total[0], before[1] + s.total[1]], target: 11, names: ['Du', 'Zio Totò'], skip })
