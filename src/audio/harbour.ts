@@ -38,7 +38,7 @@ export function splash(t: Tape, r: Rand, at: number, size: number, peak: number,
   t.lay(drive(unit(sine(w, glide([0, deep * 1.9], [w * 0.16, deep], [w, deep * 1.7]), line([0, 0], [w * 0.04, 0.5], [w * 0.17, 1], [w * 0.5, 0.35], [w, 0]))), 2), at + 0.008, peak * 0.34, pan * 0.4)
 }
 
-// ---------- Holz, Glas, Majolika ----------
+// ---------- Holz ----------
 /** Bootsplanke: trockenes, gestrichenes Holz über dem hohlen Rumpf. `f` = tiefster Eigenton, `hull` = wie viel Rumpf mitklingt */
 export function plank(r: Rand, f = 230, ring = 1, hull = 0.5): F {
   const k = () => between(r, 0.97, 1.03), x = silence(0.36 * ring + 0.06)

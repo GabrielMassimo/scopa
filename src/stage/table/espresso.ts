@@ -40,18 +40,19 @@ export class Espresso {
         if (r < 1.0) { float k = (1.0 - r * r) * uStir; uv += normalize(d + 1e-4) * vec2(1.0, -1.0) * uCoffee.zw * 0.16 * k * sin(r * 17.0 - uTime * 21.0) + vec2(sin(uTime * 0.7), cos(uTime * 0.9)) * 0.0012 * (1.0 - r); }
         vec4 c = texture2D(tCup, uv); if (c.a < 0.01) discard;
         gl_FragColor = vec4(keepPaint(mix(c.rgb * vec3(0.10, 0.12, 0.20), c.rgb, clamp(uLevel, 0.0, 1.0))), c.a); }` }))
-    this.cup.position.y = 0.004; this.cup.renderOrder = 2
+    // Tasse, Löffel und Dampf bleiben unter 2: Ab dort malen die Wogen der Scopa, sie begraben alles drei miteinander
+    this.cup.position.y = 0.004; this.cup.renderOrder = 1.9
     this.spoon = new THREE.Mesh(flat.clone().translate(0.5 - I.loeffel[0], 0, 0.5 - I.loeffel[1]), new THREE.ShaderMaterial({ ...mix, uniforms: { tSpoon: { value: spoon.tex }, uLevel: this.u.uLevel }, vertexShader: FLAT, fragmentShader: `
       uniform sampler2D tSpoon; uniform float uLevel; varying vec2 vUv; ${KEEP}
       void main(){ vec4 c = texture2D(tSpoon, vUv); if (c.a < 0.01) discard; gl_FragColor = vec4(keepPaint(mix(c.rgb * vec3(0.10, 0.12, 0.20), c.rgb, clamp(uLevel, 0.0, 1.0))), c.a); }` }))
-    this.spoon.renderOrder = 3
+    this.spoon.renderOrder = 1.92
     this.steam = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.95).translate(0, 0.42, 0), new THREE.ShaderMaterial({ ...mix, uniforms: this.u, vertexShader: FLAT, fragmentShader: `
       uniform float uTime, uLevel; varying vec2 vUv; ${VALUE_NOISE}
       void main(){
         vec2 p = vUv; float h = p.y; p.x += (sNoise(vec2(h * 2.3 - uTime * 0.32, uTime * 0.11)) - 0.5) * 0.55 * h;
         float a = 0.0; for (int i = 0; i < 2; i++) { float s = float(i), x = p.x - 0.42 - 0.17 * s - 0.07 * sin(h * 5.0 + uTime * 0.6 + s * 2.4); float w = 0.025 + 0.085 * h; a += exp(-x * x / (w * w)) * (0.55 + 0.45 * sNoise(vec2(s * 5.0, h * 3.4 - uTime * 0.7))); }
         a *= smoothstep(0.02, 0.2, h) * (1.0 - smoothstep(0.42, 0.98, h)); gl_FragColor = vec4(vec3(1.0, 0.95, 0.86) * (0.3 + 0.7 * uLevel), a * 0.34); }` }))
-    this.steam.renderOrder = 6
+    this.steam.renderOrder = 1.94
     this.group.add(shade, this.cup, this.spoon, this.steam)
   }
   place(aspect: number) {
